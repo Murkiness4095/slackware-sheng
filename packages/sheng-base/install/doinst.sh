@@ -32,3 +32,10 @@ fi
 rm -f usr/share/sheng/rc.local_shutdown.sheng
 chmod 755 etc/rc.d/rc.local_shutdown
 
+# Plain `sudo reboot bootloader|recovery` (gentoo-sheng's UX): the
+# wrapper passes every other argument through to the real reboot, and
+# sudoers puts /usr/local/sbin first on wheel's secure_path.
+install -d usr/local/sbin
+ln -sfn /usr/bin/sheng-reboot usr/local/sbin/reboot
+chmod 440 etc/sudoers.d/90-sheng-reboot
+
