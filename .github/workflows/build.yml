@@ -31,6 +31,7 @@ on:
         required: false
 
 permissions:
+  actions: write
   contents: read
 
 defaults:
@@ -74,7 +75,7 @@ jobs:
         id: manifest
         run: |
           source board/image-sources
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/CHECKSUMS.md5" \
+          curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$RUNNER_TEMP/CHECKSUMS.md5" \
             "${slackware_mirror%/}/$slackware_suite/CHECKSUMS.md5"
           digest=$(sha256sum "$RUNNER_TEMP/CHECKSUMS.md5")
           printf 'sha256=%s\n' "${digest%% *}" >> "$GITHUB_OUTPUT"
@@ -198,9 +199,9 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
-          name: sheng-packages
+          name: internal-sheng-packages
           overwrite: true
-          retention-days: 7
+          retention-days: 1
           path: |
             dist/packages/*.txz
             dist/packages/PACKAGES.TXT
@@ -254,11 +255,11 @@ jobs:
           key: ${{ steps.uboot.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
-          name: uboot-${{ inputs.partlabel }}
+          name: internal-uboot-${{ inputs.partlabel }}
           overwrite: true
           path: dist/uboot/
           compression-level: 0
-          retention-days: 7
+          retention-days: 1
           if-no-files-found: error
 
   desktop:
@@ -344,9 +345,9 @@ jobs:
           key: ${{ steps.desktop-cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
-          name: sheng-desktop-packages
+          name: internal-sheng-desktop-packages
           overwrite: true
-          retention-days: 7
+          retention-days: 1
           path: |
             dist/packages-desktop/*.txz
             dist/packages-desktop/PACKAGES.TXT
@@ -372,21 +373,21 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: sheng-packages
+          name: internal-sheng-packages
           path: dist/packages
       - name: Verify downloaded device packages
         working-directory: dist/packages
         run: *verify_packages
       - uses: actions/download-artifact@v4
         with:
-          name: sheng-desktop-packages
+          name: internal-sheng-desktop-packages
           path: dist/packages-desktop
       - name: Verify downloaded desktop packages
         working-directory: dist/packages-desktop
         run: *verify_packages
       - uses: actions/download-artifact@v4
         with:
-          name: uboot-${{ inputs.partlabel }}
+          name: internal-uboot-${{ inputs.partlabel }}
           path: dist/uboot
       - name: Verify downloaded U-Boot image
         working-directory: dist/uboot
@@ -453,7 +454,7 @@ jobs:
             dist/image/rootfs-${{ inputs.partlabel }}-${{ inputs.profile }}.img
             dist/image/uboot-${{ inputs.partlabel }}.img
             dist/image/SHA256SUMS
-          compression-level: 6
+          compression-level: 1
           if-no-files-found: error
 
   repository:
@@ -475,11 +476,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: sheng-packages
+          name: internal-sheng-packages
           path: dist/packages
       - uses: actions/download-artifact@v4
         with:
-          name: sheng-desktop-packages
+          name: internal-sheng-desktop-packages
           path: dist/packages-desktop
       - name: Sign the package repository
         env:
@@ -493,6 +494,13 @@ jobs:
           unset SIGNING_KEY
           scripts/publish-repository site/aarch64 keys/sheng.asc dist/packages dist/packages-desktop
           touch site/.nojekyll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sheng-slackware-repository
+          overwrite: true
+          path: site/aarch64
+          compression-level: 0
+          if-no-files-found: error
       - uses: actions/upload-pages-artifact@v4
         with:
           path: site
@@ -504,3 +512,24 @@ jobs:
         run: |
           curl -fsSL --retry 6 --retry-all-errors "${PAGES_URL%/}/aarch64/CHECKSUMS.md5?build=$GITHUB_SHA" -o "$RUNNER_TEMP/published-checksums"
           cmp site/aarch64/CHECKSUMS.md5 "$RUNNER_TEMP/published-checksums"
+
+  cleanup:
+    needs: [packages, uboot, desktop, image, repository]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Remove internal transfer artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARTLABEL: ${{ inputs.partlabel }}
+        run: |
+          for name in internal-sheng-packages internal-sheng-desktop-packages "internal-uboot-$PARTLABEL"; do
+            while IFS= read -r id; do
+              [[ -n $id ]] || continue
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" || true
+            done < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$name" \
+              --jq '.artifacts[] | select(.expired == false) | .id' || true)
+          done

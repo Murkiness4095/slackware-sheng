@@ -38,7 +38,8 @@ fetch_checked_package() {
     else
         printf 'Downloading %s\n' "$label" >&2
         curl -fsSL --connect-timeout 20 --speed-time 60 --speed-limit 1024 \
-            --retry 3 --retry-delay 2 -o "$file" "$url" || {
+            --retry 5 --retry-delay 2 --retry-all-errors -o "$file" "$url" || {
+            rm -f -- "$file"
             printf 'Download failed: %s\n' "$url" >&2
             return 1
         }
@@ -73,9 +74,9 @@ bootstrap_slackware() {
     local manifest=$work/CHECKSUMS.md5
     local series entry md5 path file pkgtools= cache_file selection index total
     local -a archives=()
-    curl -fsSL --retry 3 -o "$manifest" "$suite_url/CHECKSUMS.md5"
-    curl -fsSL --retry 3 -o "$manifest.asc" "$suite_url/CHECKSUMS.md5.asc"
-    curl -fsSL --retry 3 -o "$work/GPG-KEY" "$suite_url/GPG-KEY"
+    curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$manifest" "$suite_url/CHECKSUMS.md5"
+    curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$manifest.asc" "$suite_url/CHECKSUMS.md5.asc"
+    curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$work/GPG-KEY" "$suite_url/GPG-KEY"
     printf '%s  %s\n' "$slackware_key_sha256" "$work/GPG-KEY" | sha256sum -c -
     install -d -m700 "$work/gnupg"
     gpg --batch --homedir "$work/gnupg" --import "$work/GPG-KEY"

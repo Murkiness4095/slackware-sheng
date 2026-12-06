@@ -109,8 +109,8 @@ lngn_fetch() {
     local repo=$1; shift
     local base=$lngn_base/$repo checksums=$work/lngn-$repo.md5
     local name md5 path file cache_file entry
-    curl -fsSL --retry 3 -o "$checksums" "$base/CHECKSUMS.md5"
-    curl -fsSL --retry 3 -o "$checksums.asc" "$base/CHECKSUMS.md5.asc"
+    curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$checksums" "$base/CHECKSUMS.md5"
+    curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$checksums.asc" "$base/CHECKSUMS.md5.asc"
     if [[ ! -d $work/lngn-gnupg ]]; then
         install -d -m700 "$work/lngn-gnupg"
         download "$lngn_base/GPG-KEY" "$work/lngn-key" "$lngn_key_sha256"

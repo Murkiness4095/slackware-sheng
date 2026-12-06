@@ -27,12 +27,12 @@ mkdir -p "$out"
 cd "$work"
 
 ### toolchain inputs #####################################################
-curl -fsSL --retry 3 -o zig.tar.xz "$zig_url"
+curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o zig.tar.xz "$zig_url"
 printf '%s  %s\n' "$zig_sha" zig.tar.xz | sha256sum -c -
 tar -xf zig.tar.xz
 zig=$work/zig-aarch64-linux-$zig_version/zig
 
-curl -fsSL --retry 3 -o mkbootimg.b64 "$mkbootimg_url"
+curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o mkbootimg.b64 "$mkbootimg_url"
 base64 -d mkbootimg.b64 > mkbootimg.py
 printf "%s  %s\n" "$mkbootimg_sha" mkbootimg.py | sha256sum -c -
 mkbootimg=$work/mkbootimg.py

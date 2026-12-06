@@ -5,6 +5,6 @@
 # caller, so a stale partial file must never be reused.
 download() {
     local url=$1 file=$2 hash=$3
-    curl -fL --retry 3 --retry-delay 2 -o "$file" "$url"
+    curl -fL --retry 5 --retry-delay 2 --retry-all-errors -o "$file" "$url"
     printf '%s  %s\n' "$hash" "$file" | sha256sum -c -
 }
