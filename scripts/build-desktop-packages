@@ -50,6 +50,7 @@ printf 'build-desktop-packages: chroot of %d Slackware packages\n' "${#packages[
 pkgdir=$work/packages
 mkdir -p "$pkgdir"
 cache=${SHENG_PACKAGE_CACHE:-}
+count=0
 for entry in "${packages[@]}"; do
     md5=${entry%% *}
     path=${entry#* }
@@ -71,6 +72,7 @@ for entry in "${packages[@]}"; do
     fi
     echo "$md5  $file" | md5sum -c - >/dev/null
     tar -C "$root" -xpf "$file"
+    (( count++ % 100 == 0 )) && printf 'extracted %d/%d (%s)\n' "$count" "${#packages[@]}" "$base"
 done
 
 # Slackware's doinst scripts are written for host-side execution at the
@@ -79,6 +81,7 @@ done
 # none of which exists yet, so they cannot run a target bash. This is
 # how Slackware's own installpkg runs them.
 install -d "$root/run/lock/pkgtools"
+count=0
 for entry in "${packages[@]}"; do
     path=${entry#* }
     file=$pkgdir/${path#./slackware/}
@@ -87,6 +90,7 @@ for entry in "${packages[@]}"; do
             printf 'build-desktop-packages: doinst.sh failed for %s (continuing)\n' "${path##*/}" >&2
     fi
     rm -rf "$root/install"
+    (( count++ % 100 == 0 )) && printf 'doinst %d/%d (%s)\n' "$count" "${#packages[@]}" "${path##*/}"
 done
 chroot "$root" /sbin/ldconfig 2>/dev/null || true
 
