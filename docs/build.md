@@ -16,9 +16,8 @@ push / PR 默认构建 TTY。双系统主分支 push 另发布签名软件包仓
 | `profile` | `tty` | `tty`、`kde`、`gnome`、`niri`、`umbriel` |
 | `username` | `sheng` | 初始普通用户 |
 | `password` | `sheng` | 初始登录密码，在运行元数据中可见 |
-| `use_custom_password` | `false` | 改用仓库 Secret |
 
-表单密码以明文保留在运行元数据中，仅使用一次性密码。勾选 `use_custom_password` 后使用仓库 Secret `SHENG_IMAGE_PASSWORD`，缺少 Secret 则报错。镜像包含密码哈希。
+表单密码以明文保留在运行元数据中，仅使用一次性密码。镜像包含密码哈希。
 
 ## 构建链路
 

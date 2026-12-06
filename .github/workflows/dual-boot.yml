@@ -20,10 +20,6 @@ on:
         description: Login password (visible in workflow run metadata)
         type: string
         default: sheng
-      use_custom_password:
-        description: Use the SHENG_IMAGE_PASSWORD repository secret
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -41,8 +37,6 @@ jobs:
       profile: ${{ inputs.profile || 'tty' }}
       partlabel: linux
       username: ${{ inputs.username || 'sheng' }}
-      use_custom_password: ${{ inputs.use_custom_password || false }}
       publish_repository: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
     secrets:
-      password: ${{ inputs.use_custom_password && secrets.SHENG_IMAGE_PASSWORD || '' }}
       repository_signing_key: ${{ secrets.SHENG_REPO_SIGNING_KEY }}

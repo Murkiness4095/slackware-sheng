@@ -16,9 +16,8 @@ Pushes and PRs build TTY by default. Main-branch dual-boot pushes also publish t
 | `profile` | `tty` | `tty`, `kde`, `gnome`, `niri`, `umbriel` |
 | `username` | `sheng` | Initial regular user |
 | `password` | `sheng` | Initial login password, visible in run metadata |
-| `use_custom_password` | `false` | Use the repository secret instead |
 
-Form passwords are stored in plaintext in run metadata. Use a disposable password. Selecting `use_custom_password` uses the `SHENG_IMAGE_PASSWORD` repository secret and fails if it is missing. Images contain the password hash.
+Form passwords are stored in plaintext in run metadata. Use a disposable password. Images contain the password hash.
 
 ## Build pipeline
 

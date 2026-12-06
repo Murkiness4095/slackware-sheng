@@ -48,6 +48,6 @@ fastboot reboot
 
 ## 自定义镜像
 
-手动构建时可选择镜像类型、用户名和初始密码。密码可在表单填写，或勾选选项使用仓库 Secret，详见[构建指南](build.md#github-actions)。若上游 `-current` 在构建期间发生变化，应重新运行整个工作流。
+手动构建时可选择镜像类型、用户名和初始密码，详见[构建指南](build.md#github-actions)。若上游 `-current` 在构建期间发生变化，应重新运行整个工作流。
 
 其余设备验收项见[硬件指南](hardware.md)。
