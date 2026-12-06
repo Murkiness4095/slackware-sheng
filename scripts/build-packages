@@ -166,7 +166,12 @@ for name in sheng-base sheng-audio; do
     root=$work/$name
     cp -a "$project/packages/$name/root" "$root"
     case $name in
-        sheng-base) version=1.0 ;;
+        sheng-base)
+            version=1.0
+            # sheng-reboot's RESTART2 helper ships as a compiled binary.
+            cc -O2 -Wall -o "$root/usr/libexec/sheng-restart2" \
+                "$project/packages/sheng-base/src/sheng-restart2.c"
+            ;;
         sheng-audio) version=1.0 ;;
     esac
     pack "$root" "$name" "$version" any sheng
