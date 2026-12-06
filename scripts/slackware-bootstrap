@@ -28,23 +28,29 @@ select_series() {
 }
 
 fetch_checked_package() {
-    local url=$1 file=$2 md5=$3 cache_file=${4:-}
-    mkdir -p "${file%/*}"
+    local url=$1 file=$2 md5=$3 cache_file=${4:-} label=${5:-${2##*/}} cached=false
+    mkdir -p "${file%/*}" || return 1
     if [[ -n $cache_file && -f $cache_file ]] &&
         printf '%s  %s\n' "$md5" "$cache_file" | md5sum -c --status; then
-        cp -- "$cache_file" "$file"
+        printf 'Cache hit: %s\n' "$label" >&2
+        cp -- "$cache_file" "$file" || return 1
+        cached=true
     else
-        curl -fsSL --retry 3 -o "$file" "$url"
-        if [[ -n $cache_file ]]; then
-            printf '%s  %s\n' "$md5" "$file" | md5sum -c --status || return 1
-            mkdir -p "${cache_file%/*}"
-            cp -- "$file" "$cache_file"
-        fi
+        printf 'Downloading %s\n' "$label" >&2
+        curl -fsSL --connect-timeout 20 --speed-time 60 --speed-limit 1024 \
+            --retry 3 --retry-delay 2 -o "$file" "$url" || {
+            printf 'Download failed: %s\n' "$url" >&2
+            return 1
+        }
     fi
     printf '%s  %s\n' "$md5" "$file" | md5sum -c --status || {
         printf 'Checksum mismatch: %s\n' "$url" >&2
         return 1
     }
+    if [[ -n $cache_file && $cached == false ]]; then
+        mkdir -p "${cache_file%/*}" || return 1
+        cp -- "$file" "$cache_file" || return 1
+    fi
 }
 
 slackware_install() {
@@ -65,7 +71,7 @@ bootstrap_slackware() {
     local root=$1 series_list=$2
     local suite_url=${slackware_mirror%/}/$slackware_suite
     local manifest=$work/CHECKSUMS.md5
-    local series entry md5 path file pkgtools= cache_file selection
+    local series entry md5 path file pkgtools= cache_file selection index total
     local -a archives=()
     curl -fsSL --retry 3 -o "$manifest" "$suite_url/CHECKSUMS.md5"
     curl -fsSL --retry 3 -o "$manifest.asc" "$suite_url/CHECKSUMS.md5.asc"
@@ -85,15 +91,20 @@ bootstrap_slackware() {
         else
             select_series "$manifest" "$series" >"$work/series-$series"
         fi
+        total=$(wc -l < "$work/series-$series")
+        index=0
+        printf 'Fetching Slackware series %s (%d packages)\n' "$series" "$total"
         while IFS= read -r entry; do
+            index=$((index + 1))
             md5=${entry%% *}; path=${entry#* }
             file=$work/packages/${path#./slackware/}
             cache_file=
             [[ -z ${SHENG_PACKAGE_CACHE:-} ]] || cache_file=$SHENG_PACKAGE_CACHE/${path#./slackware/}
-            fetch_checked_package "$suite_url/${path#./}" "$file" "$md5" "$cache_file"
+            fetch_checked_package "$suite_url/${path#./}" "$file" "$md5" "$cache_file" "[$series $index/$total] ${file##*/}"
             archives+=("$file")
             if [[ $(package_name "$file") == pkgtools ]]; then pkgtools=$file; fi
         done <"$work/series-$series"
+        printf 'Series %s: %d packages verified\n' "$series" "$total"
     done
     [[ -n $pkgtools ]] || { echo 'pkgtools missing from base series' >&2; return 1; }
     tar -xOf "$pkgtools" sbin/installpkg >"$work/installpkg"

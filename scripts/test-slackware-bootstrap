@@ -22,11 +22,14 @@ if select_series "$work/manifest" x; then exit 1; fi
 printf 'valid test package\n' >"$work/source"
 printf 'stale cache\n' >"$work/cached"
 md5=$(md5sum "$work/source"); md5=${md5%% *}
-fetch_checked_package "file://$work/source" "$work/downloaded" "$md5" "$work/cached"
+fetch_checked_package "file://$work/source" "$work/downloaded" "$md5" "$work/cached" >"$work/download.log" 2>&1
+grep -Fq 'Downloading downloaded' "$work/download.log"
 cmp "$work/source" "$work/downloaded"
 cmp "$work/source" "$work/cached"
-fetch_checked_package 'file:///nonexistent' "$work/reused" "$md5" "$work/cached"
+fetch_checked_package 'file:///nonexistent' "$work/reused" "$md5" "$work/cached" >"$work/cache.log" 2>&1
+grep -Fq 'Cache hit: reused' "$work/cache.log"
 cmp "$work/source" "$work/reused"
-if fetch_checked_package "file://$work/source" "$work/bad" 00000000000000000000000000000000 "$work/bad-cache"; then exit 1; fi
+if fetch_checked_package "file://$work/source" "$work/bad" 00000000000000000000000000000000 "$work/bad-cache" >"$work/bad.log" 2>&1; then exit 1; fi
+grep -Fq 'Checksum mismatch:' "$work/bad.log"
 [[ ! -e $work/bad-cache ]]
 printf 'Slackware bootstrap tests passed\n'
