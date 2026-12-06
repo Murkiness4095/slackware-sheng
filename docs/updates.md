@@ -2,7 +2,7 @@
 
 [项目首页](../README.md) · [English](updates.en.md)
 
-基础系统使用官方 `-current`，设备软件包使用 [Sheng 软件源](https://murkiness4095.github.io/slackware-sheng/aarch64/)，图形 profile 额外启用对应的 lngn 仓库。`slackpkg+` 统一管理这些源，保留逐仓库签名验证。首次发布成功后即可使用。上游没有依赖解析，升级前请阅读 [ChangeLog](https://slackware.uk/slackwarearm/slackwareaarch64-current/ChangeLog.txt) 并备份。
+基础系统使用官方 `-current`，设备软件包使用 [Sheng 软件源](https://murkiness4095.github.io/slackware-sheng/aarch64/)，图形 profile 额外启用对应的 lngn 仓库。`slackpkg+` 统一管理这些源，保留逐仓库签名验证。上游没有依赖解析，升级前请阅读 [ChangeLog](https://slackware.uk/slackwarearm/slackwareaarch64-current/ChangeLog.txt) 并备份。
 
 ```sh
 sudo slackpkg update

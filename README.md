@@ -16,6 +16,6 @@
 
 [单系统构建](https://github.com/Murkiness4095/slackware-sheng/actions/workflows/single-boot.yml) · [双系统构建](https://github.com/Murkiness4095/slackware-sheng/actions/workflows/dual-boot.yml)
 
-板级支持参考 [debian-sheng](https://github.com/ianchb/debian-sheng)，U-Boot 复用 [nixos-sheng](https://github.com/Murkiness4095/nixos-sheng)，参考 [void-sheng](https://github.com/Murkiness4095/void-sheng)、[gentoo-sheng](https://github.com/Murkiness4095/gentoo-sheng)、[Guix-sheng](https://github.com/Murkiness4095/Guix-sheng) 和 [arch-sheng](https://github.com/Murkiness4095/arch-sheng) 的设备及桌面集成。镜像通过 Actions 下载；设备软件源待首次签名部署成功后可用。不自动更新仓库依赖或发布 Releases。
+板级支持参考 [debian-sheng](https://github.com/ianchb/debian-sheng)，U-Boot 复用 [nixos-sheng](https://github.com/Murkiness4095/nixos-sheng)，参考 [void-sheng](https://github.com/Murkiness4095/void-sheng)、[gentoo-sheng](https://github.com/Murkiness4095/gentoo-sheng)、[Guix-sheng](https://github.com/Murkiness4095/Guix-sheng) 和 [arch-sheng](https://github.com/Murkiness4095/arch-sheng) 的设备及桌面集成。镜像通过 Actions 下载；设备软件包通过已签名的 [Sheng 软件源](https://murkiness4095.github.io/slackware-sheng/aarch64/) 分发。不自动更新仓库依赖或发布 Releases。
 
 仓库代码许可见 [LICENSE](LICENSE)。第三方组件和厂商固件遵循各自的许可。
