@@ -1,0 +1,197 @@
+name: Build Slackware Sheng (single boot)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly rolling rebuild (Wednesday 10:00 Asia/Shanghai): picks up the
+    # latest Slackware AArch64 -current packages.
+    - cron: '0 2 * * 3'
+  workflow_dispatch:
+    inputs:
+      username:
+        description: First user name
+        type: string
+        default: sheng
+      password:
+        description: First user password (visible in run inputs)
+        type: string
+        default: sheng
+      publish_release:
+        description: Publish a release with the flash image and packages
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-single-${{ github.ref }}
+  # Never cancel an in-flight kernel build; queue instead.
+  cancel-in-progress: false
+
+env:
+  UBOOT_REFERENCE: github:Murkiness4095/nixos-sheng/2be57fe7da35b0b98963cc5da233ad6765d5c134
+
+jobs:
+  packages:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libelf-dev libssl-dev zstd kmod ccache \
+            meson ninja-build pkg-config libglib2.0-dev libqmi-glib-dev \
+            libprotobuf-c-dev protobuf-c-compiler python3
+      - name: Cache the device packages
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: dist/packages
+          key: packages-${{ runner.arch }}-${{ hashFiles('board/kernel-sources', 'board/device-sources', 'scripts/build-kernel', 'scripts/build-packages', 'packages/**') }}
+      - name: Restore the kernel compiler cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.arch }}-${{ hashFiles('board/kernel-sources') }}
+          restore-keys: |
+            ccache-${{ runner.arch }}-
+      - name: Build the Sheng packages
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p dist/packages
+          CCACHE_DIR="$PWD/.ccache" ccache -M 5G -c >/dev/null 2>&1 || true
+          CCACHE_DIR="$PWD/.ccache" bash scripts/build-packages dist/packages
+          ccache -s >/dev/null 2>&1 || true
+      - name: Verify the package set
+        run: |
+          test -f dist/packages/PACKAGES.TXT
+          test -f dist/packages/SHA256SUMS
+          cd dist/packages && sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sheng-packages
+          path: dist/packages/
+          compression-level: 0
+          if-no-files-found: error
+
+  uboot:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the single-boot U-Boot image
+        id: uboot
+        uses: actions/cache@v4
+        with:
+          path: dist/uboot
+          key: uboot-v1-userdata-${{ env.UBOOT_REFERENCE }}
+      - uses: cachix/install-nix-action@v31
+        if: steps.uboot.outputs.cache-hit != 'true'
+      - name: Build the pinned nixos-sheng U-Boot
+        if: steps.uboot.outputs.cache-hit != 'true'
+        run: |
+          nix build "$UBOOT_REFERENCE#u-boot"
+          mkdir -p dist/uboot
+          cp result/boot.img dist/uboot/uboot-userdata.img
+          (cd dist/uboot && sha256sum ./* > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uboot-userdata
+          path: dist/uboot/
+          compression-level: 0
+          if-no-files-found: error
+
+  image:
+    name: image (userdata)
+    needs: [packages, uboot]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    env:
+      PARTLABEL: userdata
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sheng-packages
+          path: dist/packages
+      - uses: actions/download-artifact@v4
+        with:
+          name: uboot-userdata
+          path: dist/uboot
+      - name: Install image tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            e2fsprogs android-sdk-libsparse-utils
+      - name: Cache the Slackware -current package downloads
+        uses: actions/cache@v4
+        with:
+          path: .cache/sheng/slackware
+          key: slackware-current-${{ runner.arch }}
+      - name: Build the Slackware Sheng root filesystem
+        env:
+          SHENG_USERNAME: ${{ inputs.username || 'sheng' }}
+        run: |
+          export SHENG_PASSWORD
+          if [[ -f "$GITHUB_EVENT_PATH" ]]; then
+            SHENG_PASSWORD=$(jq -r '.inputs.password // ""' "$GITHUB_EVENT_PATH")
+          fi
+          SHENG_PASSWORD=${SHENG_PASSWORD:-sheng}
+          mkdir -p .cache/sheng/slackware
+          # Loop mounts and chroot need root.
+          sudo -E SHENG_PACKAGE_CACHE="$PWD/.cache/sheng/slackware" \
+            bash scripts/build-rootfs dist/image "$PARTLABEL" "$SHENG_USERNAME" "$SHENG_PASSWORD"
+          sudo chown -R "$(id -u):$(id -g)" dist/image
+          unset SHENG_PASSWORD
+      - name: Assemble the flash bundle
+        run: |
+          cp dist/uboot/uboot-userdata.img dist/image/
+          (cd dist/image && sha256sum ./*.img > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flash-userdata
+          path: dist/image/
+          compression-level: 6
+          if-no-files-found: error
+
+  release:
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' && inputs.publish_release &&
+      needs.image.result == 'success'
+    needs: [image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sheng-packages
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: flash-userdata
+          path: release
+      - name: Checksum the assets
+        run: (cd release && sha256sum ./* > RELEASE_SHA256SUMS)
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="sheng-single-$(date -u +%Y%m%d%H%M)"
+          gh release create "$tag" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Slackware Sheng $tag (single boot)" \
+            --notes "Single-boot build of Slackware AArch64 -current for the Xiaomi Pad 6S Pro (sheng).
+
+          **Wipes Android**: Slackware takes over the \`userdata\` partition and both boot slots.
+
+          * \`uboot-userdata.img\` + \`rootfs-userdata-*.img\`: flash with the single-boot steps in docs/install.md
+          * \`*_sheng.txz\`: device packages, installable/upgradable with \`upgradepkg\` via \`sheng-update\`
+
+          Flash instructions: docs/install.md. Rolling updates: docs/updates.md."

@@ -53,8 +53,8 @@ sheng-boot confirm     # （新内核正常时）确认当前默认内核
   `-current` 的最新包；
 - 设备包只在 `board/kernel-sources` / `board/device-sources` 的版本锁定
   变化时重建（CI cache 按这两个文件哈希），保证复现性；
-- 需要发布可刷镜像时：手动触发 workflow 并勾选 `publish_release`，
-  Release 里同时带全部 `*_sheng.txz`（供 `sheng-update` 使用）。
+- 需要发布可刷镜像时：手动触发 `Build Slackware Sheng (dual boot)` 或
+  `Build Slackware Sheng (single boot)` 并勾选 `publish_release`，
 
 ## 风险须知
 

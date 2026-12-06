@@ -1,4 +1,4 @@
-name: Build Slackware Sheng
+name: Build Slackware Sheng (dual boot)
 
 on:
   push:
@@ -11,11 +11,6 @@ on:
     - cron: '0 2 * * 3'
   workflow_dispatch:
     inputs:
-      partition:
-        description: Partition layout to build
-        type: choice
-        options: [linux, userdata, both]
-        default: linux
       username:
         description: First user name
         type: string
@@ -25,14 +20,14 @@ on:
         type: string
         default: sheng
       publish_release:
-        description: Publish a release with the flash images and packages
+        description: Publish a release with the flash image and packages
         type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-dual-${{ github.ref }}
   # Never cancel an in-flight kernel build; queue instead.
   cancel-in-progress: false
 
@@ -51,6 +46,12 @@ jobs:
             build-essential bc bison flex libelf-dev libssl-dev zstd kmod ccache \
             meson ninja-build pkg-config libglib2.0-dev libqmi-glib-dev \
             libprotobuf-c-dev protobuf-c-compiler python3
+      - name: Cache the device packages
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: dist/packages
+          key: packages-${{ runner.arch }}-${{ hashFiles('board/kernel-sources', 'board/device-sources', 'scripts/build-kernel', 'scripts/build-packages', 'packages/**') }}
       - name: Restore the kernel compiler cache
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache@v4
@@ -59,12 +60,6 @@ jobs:
           key: ccache-${{ runner.arch }}-${{ hashFiles('board/kernel-sources') }}
           restore-keys: |
             ccache-${{ runner.arch }}-
-      - name: Cache the device packages
-        id: cache
-        uses: actions/cache@v4
-        with:
-          path: dist/packages
-          key: packages-${{ runner.arch }}-${{ hashFiles('board/kernel-sources', 'board/device-sources', 'scripts/build-kernel', 'scripts/build-packages', 'packages/**') }}
       - name: Build the Sheng packages
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
@@ -87,49 +82,37 @@ jobs:
   uboot:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        partlabel: ${{ fromJSON(github.event_name != 'workflow_dispatch' || inputs.partition == 'both' && '["linux","userdata"]' || format('["{0}"]', inputs.partition)) }}
     steps:
       - uses: actions/checkout@v4
-      - name: Cache the matching U-Boot image
+      - name: Cache the dual-boot U-Boot image
         id: uboot
         uses: actions/cache@v4
         with:
           path: dist/uboot
-          key: uboot-v1-${{ matrix.partlabel }}-${{ env.UBOOT_REFERENCE }}
+          key: uboot-v1-linux-${{ env.UBOOT_REFERENCE }}
       - uses: cachix/install-nix-action@v31
         if: steps.uboot.outputs.cache-hit != 'true'
       - name: Build the pinned nixos-sheng U-Boot
         if: steps.uboot.outputs.cache-hit != 'true'
         run: |
-          case "${{ matrix.partlabel }}" in
-            linux) package=u-boot-dual ;;
-            userdata) package=u-boot ;;
-          esac
-          nix build "$UBOOT_REFERENCE#$package"
+          nix build "$UBOOT_REFERENCE#u-boot-dual"
           mkdir -p dist/uboot
-          cp result/boot.img "dist/uboot/uboot-${{ matrix.partlabel }}.img"
+          cp result/boot.img dist/uboot/uboot-linux.img
           (cd dist/uboot && sha256sum ./* > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: uboot-${{ matrix.partlabel }}
+          name: uboot-linux
           path: dist/uboot/
           compression-level: 0
           if-no-files-found: error
 
   image:
-    name: image (${{ matrix.partlabel }})
+    name: image (linux)
     needs: [packages, uboot]
-    strategy:
-      fail-fast: false
-      matrix:
-        partlabel: ${{ fromJSON(github.event_name != 'workflow_dispatch' || inputs.partition == 'both' && '["linux","userdata"]' || format('["{0}"]', inputs.partition)) }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     env:
-      PARTLABEL: ${{ matrix.partlabel }}
+      PARTLABEL: linux
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -138,7 +121,7 @@ jobs:
           path: dist/packages
       - uses: actions/download-artifact@v4
         with:
-          name: uboot-${{ matrix.partlabel }}
+          name: uboot-linux
           path: dist/uboot
       - name: Install image tools
         run: |
@@ -167,11 +150,11 @@ jobs:
           unset SHENG_PASSWORD
       - name: Assemble the flash bundle
         run: |
-          cp "dist/uboot/uboot-$PARTLABEL.img" dist/image/
+          cp dist/uboot/uboot-linux.img dist/image/
           (cd dist/image && sha256sum ./*.img > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: flash-${{ matrix.partlabel }}
+          name: flash-linux
           path: dist/image/
           compression-level: 6
           if-no-files-found: error
@@ -189,34 +172,26 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: sheng-packages
-          path: release/packages
+          path: release
       - uses: actions/download-artifact@v4
-        if: inputs.partition != 'userdata'
         with:
           name: flash-linux
           path: release
-      - uses: actions/download-artifact@v4
-        if: inputs.partition != 'linux'
-        with:
-          name: flash-userdata
-          path: release
-      - name: Rename package assets flat
-        run: |
-          mv release/packages/* release/
-          rmdir release/packages
-          (cd release && sha256sum ./* > RELEASE_SHA256SUMS)
+      - name: Checksum the assets
+        run: (cd release && sha256sum ./* > RELEASE_SHA256SUMS)
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="sheng-$(date -u +%Y%m%d%H%M)"
+          tag="sheng-dual-$(date -u +%Y%m%d%H%M)"
           gh release create "$tag" release/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Slackware Sheng $tag" \
-            --notes "Rolling build of Slackware AArch64 -current for the Xiaomi Pad 6S Pro (sheng).
+            --title "Slackware Sheng $tag (dual boot)" \
+            --notes "Dual-boot build of Slackware AArch64 -current for the Xiaomi Pad 6S Pro (sheng).
 
-          * \`uboot-linux.img\` + \`rootfs-linux-*.img\`: dual boot (Android stays on slot A)
-          * \`uboot-userdata.img\` + \`rootfs-userdata-*.img\`: single boot (wipes Android)
+          Android stays on slot A; Slackware uses slot B + the \`linux\` partition.
+
+          * \`uboot-linux.img\` + \`rootfs-linux-*.img\`: flash with the dual-boot steps in docs/install.md
           * \`*_sheng.txz\`: device packages, installable/upgradable with \`upgradepkg\` via \`sheng-update\`
 
           Flash instructions: docs/install.md. Rolling updates: docs/updates.md."
