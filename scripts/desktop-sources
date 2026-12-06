@@ -9,20 +9,15 @@
 # with slackwareaarch64-current). Package names are pinned; integrity is
 # checked against the repository's live CHECKSUMS.md5 at fetch time.
 lngn_base=https://slackware.lngn.net/pub/aarch64/slackwareaarch64-current
-lngn_repos=(niriwm noctalia)
-
-lngn_packages=(
-    # niriwm
-    niri-26.04-aarch64-2_lngn.txz
+lngn_repos=(niriwm noctalia hyprwm dux)
+lngn_common_packages=(
+    # The Noctalia shell set both compositors share.
+    # From hyprwm: the terminal. From dux: the login manager.
+    kitty-0.51.1-aarch64-3_lngn.txz
+    greetd-0.10.3-aarch64-2_lngn.txz
+    luciole-1.0.0-aarch64-1_lngn.txz
     fuzzel-1.15.0-aarch64-1_lngn.txz
     fcft-3.3.3-aarch64-1_lngn.txz
-    xwayland-satellite-0.8.3-aarch64-1_lngn.txz
-    # noctalia
-    noctalia-5.6.0-aarch64-2_lngn.txz
-    noctalia-greeter-1.7.2-aarch64-1_lngn.txz
-    umbriel-0.1.0_b8f4704-aarch64-1_lngn.txz
-    xdg-desktop-portal-umbriel-0.1.0_12a0bdc-aarch64-1_lngn.txz
-    luciole-1.0.0-aarch64-1_lngn.txz
     sdbus-cpp-2.4.0-aarch64-1_lngn.txz
     tomlplusplus-3.5.1-aarch64-1_lngn.txz
     md4c-0.6.0-aarch64-1_lngn.txz
@@ -34,15 +29,18 @@ lngn_packages=(
     material-design-icons-b2c0f61git-noarch-1_lngn.txz
 )
 
-# Built in a Slackware -current chroot because neither the tree nor the
-# third-party repositories carry them.
+lngn_niri_packages=(
+    niri-26.04-aarch64-2_lngn.txz
+    xwayland-satellite-0.8.3-aarch64-1_lngn.txz
+)
 
-greetd_ref=0.10.0
-greetd_sha=d6151a8683f386c53a010b6dfe37cf4c842bc03313bed7a917be96309372d1df
-greetd_version=0.10.0
-kitty_ref=v0.51.1
-kitty_sha=034b3d312eb7e25cec304c9c4b1d1c871ad2c8373ae37b635c7938df17843c28
-kitty_version=0.51.1
+lngn_umbriel_packages=(
+    umbriel-0.1.0_b8f4704-aarch64-1_lngn.txz
+    xdg-desktop-portal-umbriel-0.1.0_12a0bdc-aarch64-1_lngn.txz
+)
+
+# Built in a Slackware -current chroot because neither the tree nor the
+# third-party repositories carry them: the Rime input stack.
 
 librime_ref=1.18.0
 librime_sha=5768b3ac14b9b033891771d48d78fdb399860672cb864a937c5a1050068ab72c

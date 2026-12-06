@@ -3,7 +3,7 @@
 #
 # Assembles the Slackware AArch64 Sheng root filesystem image:
 #
-#  * downloads the -current package tree, MD5-verified against CHECKSUMS.md5
+# PROFILE selects the desktop variant: tty, kde, gnome, niri or umbriel.
 #  * installs the requested package series (the Slackware kernel packages
 #    are skipped; this repo ships its own)
 #  * installs the Sheng device packages from dist/packages/
@@ -29,10 +29,15 @@ profile=${5:-tty}
     printf 'build-rootfs: partlabel must be linux or userdata\n' >&2
     exit 1
 }
-[[ $profile == tty ]] || {
-    printf 'build-rootfs: desktop profile "%s" is registered but not implemented yet\n' "$profile" >&2
-    exit 1
-}
+case $profile in
+    tty|kde|niri|umbriel|gnome) ;;
+    *) printf 'build-rootfs: unknown profile "%s"\n' "$profile" >&2; exit 1 ;;
+esac
+case $profile in
+    kde) slackware_series="$slackware_series kde x xap" ;;
+    niri|umbriel|gnome) slackware_series="$slackware_series x xap" ;;
+esac
+source "$project/scripts/desktop-sources"
 [[ $username =~ ^[a-z][a-z0-9_-]{0,30}$ ]] || {
     printf 'build-rootfs: invalid username %s\n' "$username" >&2
     exit 1

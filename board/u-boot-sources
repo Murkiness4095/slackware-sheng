@@ -10,5 +10,10 @@ zig_version=0.15.2
 zig_url=https://ziglang.org/download/0.15.2/zig-aarch64-linux-0.15.2.tar.xz
 zig_sha=958ed7d1e00d0ea76590d27666efbf7a932281b3d7ba0c6b01b0ff26498f667f
 
-mkbootimg_commit=17cea80bd5af64e45cdf9e263cad7555030e0e86
-mkbootimg_sha=807813ce7f7a4619ff5d6f3c9e0dae88565e377469a2f0e8e2fc521fe481f472
+# ABL only loads an Android boot.img v2. AOSP's mkbootimg.py is the
+# reference implementation (nixos-sheng uses android-tools' copy); the
+# osm0sis C fork predates header v2, so pin the android-11 AOSP revision,
+# which supports headers 0..3 with only the Python stdlib. Gitiles serves
+# the file base64-encoded.
+mkbootimg_url=https://android.googlesource.com/platform/system/tools/mkbootimg/+/refs/tags/android-11.0.0_r1/mkbootimg.py?format=TEXT
+mkbootimg_sha=5579fb6bcb9e89e790a70fb9ccf3c00cf56e3e46aef74d84fcb0964887e5576e

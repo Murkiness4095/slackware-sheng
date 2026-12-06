@@ -2,8 +2,8 @@
 # build-desktop-packages OUTPUT_DIR
 #
 # Builds the graphical packages that neither the Slackware AArch64
-# -current tree nor the lngn third-party repositories carry (kitty and
-# the Rime input stack). Everything is compiled inside a Slackware
+# -current tree nor the lngn third-party repositories carry (the Rime
+# input stack). Everything is compiled inside a Slackware
 # -current chroot so the binaries link against the exact library
 # versions the image ships; the resulting .txz drop into OUTPUT_DIR and
 # ride the same slackpkg+ device repository as the kernel packages.
@@ -86,10 +86,8 @@ cp -L /etc/resolv.conf "$root/etc/resolv.conf"
 
 ### helpers ################################################################
 declare -A description=(
-    [kitty]='kitty (fast, feature-rich, GPU based terminal emulator)'
     [librime]='librime (Rime input method engine)'
     [fcitx5-rime]='fcitx5-rime (Rime support for Fcitx 5)'
-    [greetd]='greetd (minimal login manager for Wayland)'
     [opencc]='opencc (convert between Traditional and Simplified Chinese)'
     [leveldb]='leveldb (fast key-value storage library)'
     [yaml-cpp]='yaml-cpp (YAML parser and emitter for C++)'
@@ -152,31 +150,6 @@ fetch_source opencc 'https://github.com/BYVoid/OpenCC/archive/refs/tags/$REF.tar
     "$opencc_ref" "$opencc_sha"
 cmake_build opencc -DBUILD_SHARED_LIBS=ON
 
-### greetd #################################################################
-stage=$work/stage-greetd
-mkdir -p "$stage/usr/bin"
-fetch_source greetd 'https://git.sr.ht/~kennylevinsen/greetd/archive/$REF.tar.gz' \
-    "$greetd_ref" "$greetd_sha"
-chroot "$root" /bin/bash -c "cd /build/greetd && cargo build --release --locked"
-for binary in greetd greetctl agreety; do
-    [[ -f $root/build/greetd/target/release/$binary ]] || continue
-    install -m755 "$root/build/greetd/target/release/$binary" "$stage/usr/bin/"
-done
-install -Dm644 "$root/build/greetd/config.toml" "$stage/etc/greetd/config.toml.new"
-rm -rf "$root/build/greetd"
-mkdir -p "$stage/install"
-cat >"$stage/install/doinst.sh" <<'EOF'
-config() {
-    NEW="$1"
-    OLD="$(dirname "$NEW")/$(basename "$NEW" .new)"
-    if [ ! -r "$OLD" ]; then
-        mv "$NEW" "$OLD"
-    fi
-}
-config etc/greetd/config.toml.new
-EOF
-stage_package greetd "$greetd_version" aarch64
-
 ### leveldb ################################################################
 stage=$work/stage-leveldb
 mkdir -p "$stage"
@@ -221,15 +194,6 @@ fetch_source fcitx5-rime 'https://github.com/fcitx/fcitx5-rime/archive/refs/tags
 cmake_build fcitx5-rime
 stage_package fcitx5-rime "$fcitx5_rime_version" aarch64
 
-### kitty ##################################################################
-stage=$work/stage-kitty
-mkdir -p "$stage"
-fetch_source kitty 'https://github.com/kovidgoyal/kitty/archive/refs/tags/$REF.tar.gz' \
-    "$kitty_ref" "$kitty_sha"
-chroot "$root" /bin/bash -c "cd /build/kitty && python3 setup.py linux-package --prefix=/usr"
-cp -a "$root/build/kitty/linux-package/." "$stage/"
-rm -rf "$root/build/kitty"
-stage_package kitty "$kitty_version" aarch64
 
 printf 'build-desktop-packages: %s packages in %s\n' \
     "$(find "$out" -name '*_sheng.txz' | wc -l)" "$out"
