@@ -1,0 +1,16 @@
+# U-Boot inputs. Same recipe the nixos-sheng flake pins, reproduced with
+# plain toolchain + hashes so this repo builds its own bootloader the way
+# Arch ARM / Void / Gentoo ports do (source + patches in the distro build).
+uboot_commit=7025b792e2884c5fb4747d891e30002ea029048a
+uboot_sha=08ea682bd6cbff27e0bbcf0d1916d61c660b8344e298189e253485dce3fa982d
+
+# The MDSS register sequencing in the sheng U-Boot is Zig; the source uses
+# 0.15 syntax (nixpkgs zig_0_15 = 0.15.2).
+zig_version=0.15.2
+zig_url=https://ziglang.org/download/0.15.2/zig-aarch64-linux-0.15.2.tar.xz
+zig_sha=958ed7d1e00d0ea76590d27666efbf7a932281b3d7ba0c6b01b0ff26498f667f
+
+# mkbootimg (AOSP packaging script, standalone Python). ABL only accepts an
+# Android v2 boot image; U-Boot rides inside as the "kernel".
+mkbootimg_commit=17cea80bd5af64e45cdf9e263cad7555030e0e86
+mkbootimg_sha=3d31fc13c424e54a06bbaa20de730f4239d53408ee6b36182adf525360e75379

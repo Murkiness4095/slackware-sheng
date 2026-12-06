@@ -31,9 +31,6 @@ concurrency:
   # Never cancel an in-flight kernel build; queue instead.
   cancel-in-progress: false
 
-env:
-  UBOOT_REFERENCE: github:Murkiness4095/nixos-sheng/2be57fe7da35b0b98963cc5da233ad6765d5c134
-
 jobs:
   packages:
     runs-on: ubuntu-24.04-arm
@@ -114,16 +111,23 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dist/uboot
-          key: uboot-v1-linux-${{ env.UBOOT_REFERENCE }}
-      - uses: cachix/install-nix-action@v31
-        if: steps.uboot.outputs.cache-hit != 'true'
-      - name: Build the pinned nixos-sheng U-Boot
+          key: uboot-v2-linux-${{ hashFiles('board/u-boot-sources', 'board/u-boot-patches/*', 'scripts/build-uboot') }}
+      - name: Install build dependencies
         if: steps.uboot.outputs.cache-hit != 'true'
         run: |
-          nix build "$UBOOT_REFERENCE#u-boot-dual"
-          mkdir -p dist/uboot
-          cp result/boot.img dist/uboot/uboot-linux.img
-          (cd dist/uboot && sha256sum ./* > SHA256SUMS)
+          for attempt in 1 2 3 4; do
+            sudo apt-get update -o Acquire::Retries=5
+            if sudo apt-get install -y --no-install-recommends \
+                build-essential bc bison flex libssl-dev swig python3-dev xxd; then
+              break
+            fi
+            if (( attempt == 4 )); then exit 1; fi
+            echo "apt attempt $attempt failed; retrying"
+            sleep 15
+          done
+      - name: Build the sheng U-Boot
+        if: steps.uboot.outputs.cache-hit != 'true'
+        run: bash scripts/build-uboot dist/uboot linux
       - uses: actions/upload-artifact@v4
         with:
           name: uboot-linux

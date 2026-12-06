@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# build-uboot OUTPUT_DIR PARTLABEL
+#
+# Builds the sheng U-Boot from source and wraps it in the Android v2
+# boot image ABL loads, reproducing the nixos-sheng recipe with a plain
+# toolchain (the Arch ARM / Void / Gentoo approach: the distro builds its
+# own bootloader). PARTLABEL selects the root partition U-Boot hands to
+# the kernel: userdata (single boot) or linux (dual boot).
+#
+# Runs natively on an aarch64 host (GitHub ARM64 runners).
+set -euo pipefail
+
+project=$(cd "$(dirname "$0")/.." && pwd)
+source "$project/board/u-boot-sources"
+source "$project/scripts/download"
+
+out=$(realpath -m "${1:?usage: build-uboot OUTPUT_DIR PARTLABEL}")
+partlabel=${2:?usage: build-uboot OUTPUT_DIR PARTLABEL}
+[[ $partlabel == linux || $partlabel == userdata ]] || {
+    printf 'build-uboot: partlabel must be linux or userdata\n' >&2
+    exit 1
+}
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$out"
+cd "$work"
+
+### toolchain inputs #####################################################
+curl -fsSL --retry 3 -o zig.tar.xz "$zig_url"
+printf '%s  %s\n' "$zig_sha" zig.tar.xz | sha256sum -c -
+tar -xf zig.tar.xz
+zig=$work/zig-aarch64-linux-$zig_version/zig
+
+download "https://codeload.github.com/osm0sis/mkbootimg/tar.gz/$mkbootimg_commit" \
+    mkbootimg.tar.gz "$mkbootimg_sha"
+tar -xf mkbootimg.tar.gz
+mkbootimg=$work/mkbootimg-$mkbootimg_commit/mkbootimg.py
+
+### source, patches, board environment ###################################
+download "https://codeload.github.com/Murkiness4095/u-boot/tar.gz/$uboot_commit" \
+    u-boot.tar.gz "$uboot_sha"
+tar -xf u-boot.tar.gz
+cd "u-boot-$uboot_commit"
+for patch in "$project"/board/u-boot-patches/*.patch; do
+    patch -p1 <"$patch"
+done
+if [[ $partlabel == linux ]]; then
+    sed -i 's|part number scsi 0 userdata partnum|part number scsi 0 linux partnum|' \
+        board/qualcomm/sheng.env
+    sed -i 's|root=PARTLABEL=userdata|root=PARTLABEL=linux|' board/qualcomm/sheng.env
+fi
+
+### build ################################################################
+make O="$work/build" sm8550_defconfig
+# zig writes caches relative to $HOME and its global cache dir by default.
+export HOME="$work" ZIG_GLOBAL_CACHE_DIR="$work/zig-cache"
+make -C "$work/build" -j"$(nproc)" ZIG="$zig" CROSS_COMPILE=
+
+### Android boot image ###################################################
+# ABL rejects anything else. Offsets and page size come from the stock
+# boot.img header.
+"$mkbootimg" \
+    --kernel "$work/build/u-boot-dtb.bin" \
+    --dtb "$work/build/u-boot.dtb" \
+    --cmdline "console=ttyMSM0,115200n8 console=ttyGS0,115200n8 g_serial.use_acm=1 root=PARTLABEL=$partlabel" \
+    --base 0x00000000 \
+    --kernel_offset 0x00008000 \
+    --tags_offset 0x01e00000 \
+    --pagesize 4096 \
+    --header_version 2 \
+    --id \
+    -o "$out/uboot-$partlabel.img"
+(cd "$out" && sha256sum uboot-"$partlabel".img > SHA256SUMS)
+printf 'build-uboot: %s\n' "$out/uboot-$partlabel.img"

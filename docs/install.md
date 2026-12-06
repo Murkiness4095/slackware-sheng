@@ -8,7 +8,7 @@ artifact 需要 GitHub 账号登录后下载）。
 
 | 文件 | 说明 |
 |---|---|
-| `uboot-linux.img` / `uboot-userdata.img` | U-Boot `boot.img`（来自 nixos-sheng） |
+| `uboot-linux.img` / `uboot-userdata.img` | U-Boot `boot.img`（本仓库自建） |
 | `rootfs-linux-tty.img` / `rootfs-userdata-tty.img` | Slackware rootfs（Android sparse 格式） |
 
 `linux` = 双系统（Android 留在 A 槽，Slackware 用 B 槽 + `linux` 分区）；

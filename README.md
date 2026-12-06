@@ -10,7 +10,7 @@
 
 ## 状态
 
-- [x] U-Boot（来自 [nixos-sheng] 的 `boot.img`，CI 内用 nix 构建）
+- [x] U-Boot（本仓库从源码自建，配方同 nixos-sheng：源码 + 补丁 + mkbootimg 打 Android boot.img）
 - [x] `linux-sheng` 内核包（ianchb/sm8550-mainline `sheng-7.3.x` + Sheng DTB）
 - [x] Slackware AArch64 `-current` 基础系统（a ap d l n 系列，约 1000 包）
 - [x] extlinux 双入口（current + previous），`sheng-boot` 管理内核代际与回退
@@ -48,7 +48,7 @@ scripts/build-kernel   交叉/原生编译 Image、DTB、模块
 scripts/build-packages 打全部 *_sheng.txz + PACKAGES.TXT
 scripts/build-rootfs   组装 ext4 rootfs + extlinux + SysVinit 胶水
 scripts/sparse-rootfs  压缩成 Android sparse 镜像（fastboot flash 用）
-scripts/publish-mirror 组装 slackpkg+ 设备源（CI 推到 GitHub Pages）
+scripts/build-uboot   源码编 U-Boot 并打包 ABL 可加载的 Android boot.img
 .github/workflows/     CI：build-dual.yml / build-single.yml 两条独立流水线，各自 packages → uboot → image → release
 ```
 
