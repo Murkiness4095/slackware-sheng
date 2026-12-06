@@ -131,8 +131,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .cache/sheng/slackware
-          key: slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}
+          key: slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
+            slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}
             slackware-downloads-v3-${{ runner.arch }}-build-
       - name: Build the Sheng packages
         if: steps.cache.outputs.cache-hit != 'true'
@@ -151,7 +152,7 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" dist/packages .cache/sheng/slackware
           if [[ -d .ccache ]]; then sudo chown -R "$(id -u):$(id -g)" .ccache; fi
       - name: Save the Slackware build downloads
-        if: steps.reclaim-packages.outcome == 'success' && steps.package-downloads.outputs.cache-hit != 'true'
+        if: ${{ always() && !cancelled() && steps.reclaim-packages.outcome == 'success' && steps.package-downloads.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: .cache/sheng/slackware
@@ -257,7 +258,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: dist/packages-desktop
-          key: desktop-packages-v2-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ hashFiles('board/image-sources', 'scripts/build-desktop-packages', 'scripts/desktop-sources', 'scripts/download', 'scripts/makepkg', 'scripts/slackware-bootstrap', 'scripts/package-metadata') }}
+          key: desktop-packages-v2-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ hashFiles('board/image-sources', 'scripts/build-desktop-packages', 'scripts/desktop-sources', 'scripts/download', 'scripts/makepkg', 'scripts/slackware-bootstrap', 'scripts/package-metadata', 'scripts/desktop-cache') }}
       - name: Install bootstrap tools
         if: steps.desktop-cache.outputs.cache-hit != 'true'
         run: |
@@ -275,25 +276,47 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .cache/sheng/slackware
-          key: slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}
+          key: slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
+            slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}
             slackware-downloads-v3-${{ runner.arch }}-build-
+      - name: Restore completed desktop package checkpoints
+        if: steps.desktop-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/sheng/desktop
+          key: desktop-checkpoints-v1-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            desktop-checkpoints-v1-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-
       - name: Build the desktop packages
+        id: build-desktop
         if: steps.desktop-cache.outputs.cache-hit != 'true'
         env:
           SHENG_SLACKWARE_MANIFEST_SHA256: ${{ needs.slackware.outputs.manifest-sha256 }}
         run: |
-          mkdir -p dist/packages-desktop .cache/sheng/slackware
+          mkdir -p dist/packages-desktop .cache/sheng/slackware .cache/sheng/desktop
           sudo TMPDIR=/tmp SHENG_PACKAGE_CACHE="$PWD/.cache/sheng/slackware" \
+            SHENG_DESKTOP_CACHE="$PWD/.cache/sheng/desktop" \
             SHENG_SLACKWARE_MANIFEST_SHA256="$SHENG_SLACKWARE_MANIFEST_SHA256" \
             bash scripts/build-desktop-packages dist/packages-desktop
-          sudo chown -R "$(id -u):$(id -g)" dist/packages-desktop .cache/sheng/slackware
+      - name: Reclaim desktop build caches
+        id: reclaim-desktop
+        if: ${{ always() && !cancelled() && (steps.build-desktop.outcome == 'success' || steps.build-desktop.outcome == 'failure') }}
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" dist/packages-desktop .cache/sheng
+          find .cache/sheng/desktop -mindepth 1 -maxdepth 1 -type d -name '.stage.*' -exec rm -rf -- {} +
       - name: Save the Slackware build downloads
-        if: steps.desktop-downloads.outputs.cache-primary-key != '' && steps.desktop-downloads.outputs.cache-hit != 'true'
+        if: ${{ always() && !cancelled() && steps.reclaim-desktop.outcome == 'success' && steps.desktop-downloads.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: .cache/sheng/slackware
           key: ${{ steps.desktop-downloads.outputs.cache-primary-key }}
+      - name: Save completed desktop package checkpoints
+        if: ${{ always() && !cancelled() && steps.reclaim-desktop.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/sheng/desktop
+          key: desktop-checkpoints-v1-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Verify the desktop packages
         working-directory: dist/packages-desktop
         run: *verify_packages
@@ -370,8 +393,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .cache/sheng/slackware
-          key: slackware-downloads-v3-${{ runner.arch }}-image-${{ inputs.profile }}-${{ needs.slackware.outputs.manifest-sha256 }}
+          key: slackware-downloads-v3-${{ runner.arch }}-image-${{ inputs.profile }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
+            slackware-downloads-v3-${{ runner.arch }}-image-${{ inputs.profile }}-${{ needs.slackware.outputs.manifest-sha256 }}
             slackware-downloads-v3-${{ runner.arch }}-image-${{ inputs.profile }}-
             slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}
             slackware-downloads-v3-${{ runner.arch }}-build-
@@ -395,7 +419,7 @@ jobs:
         if: ${{ !cancelled() && (steps.rootfs.outcome == 'success' || steps.rootfs.outcome == 'failure') }}
         run: sudo chown -R "$(id -u):$(id -g)" dist/image .cache/sheng/slackware
       - name: Save the Slackware -current package downloads
-        if: steps.reclaim.outcome == 'success' && steps.slackware-cache.outputs.cache-hit != 'true'
+        if: ${{ always() && !cancelled() && steps.reclaim.outcome == 'success' && steps.slackware-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: .cache/sheng/slackware

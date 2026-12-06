@@ -7,6 +7,7 @@ source "$project/board/image-sources"
 source "$project/scripts/desktop-sources"
 source "$project/scripts/download"
 source "$project/scripts/slackware-bootstrap"
+source "$project/scripts/desktop-cache"
 
 out=$(realpath -m "${1:?usage: build-desktop-packages OUTPUT_DIR}")
 mkdir -p "$out"
@@ -22,6 +23,10 @@ trap cleanup EXIT
 mkdir "$root"
 
 bootstrap_slackware "$root" "$slackware_series x kde:extra-cmake-modules"
+snapshot=$(sha256sum "$work/CHECKSUMS.md5" | cut -d' ' -f1)
+export SHENG_DESKTOP_CACHE=${SHENG_DESKTOP_CACHE:-$work/cache}
+cache_key=
+recipe_hash=$(sha256sum "$project/scripts/makepkg" "$project/scripts/desktop-cache" | cut -d' ' -f1 | sha256sum | cut -d' ' -f1)
 mount_target "$root"
 rm -f "$root/etc/resolv.conf"
 cp -L /etc/resolv.conf "$root/etc/resolv.conf"
@@ -49,12 +54,27 @@ slack_desc() {
     } >"$stage/install/slack-desc"
 }
 
+restore_package() {
+    local name=$1 version=$2 arch=$3
+    shift 3
+    local archive=$name-$version-$arch-1_sheng.txz
+    cache_key=$(printf '%s\n' "$snapshot" "$recipe_hash" "$archive" "$@" | sha256sum | cut -d' ' -f1)
+    if desktop_cache_restore "$cache_key" "$archive" "$out"; then
+        printf 'Reusing %s\n' "$archive"
+        slackware_install "$root" "$out/$archive" || { echo "Cached package install failed: $archive" >&2; exit 1; }
+        return 0
+    fi
+    return 1
+}
+
 stage_package() {
     local name=$1 version=$2 arch=$3 archive
     slack_desc "$name"
-    archive=$(cd "$out" && "$project/scripts/makepkg" "$stage" "$name" "$version" "$arch" 1 sheng)
-    printf 'built %s\n' "${archive##*/}"
+    archive=$(cd "$work" && "$project/scripts/makepkg" "$stage" "$name" "$version" "$arch" 1 sheng)
     slackware_install "$root" "$archive"
+    desktop_cache_store "$cache_key" "$archive"
+    cp "$archive" "$out/"
+    printf 'built %s\n' "${archive##*/}"
     rm -rf "$stage"
 }
 
@@ -79,38 +99,51 @@ cmake_build() {
 }
 
 ### opencc #################################################################
+if ! restore_package opencc "$opencc_version" aarch64 "$opencc_sha" opencc-v1; then
 stage=$root/tmp/stage-opencc
 mkdir -p "$stage"
 fetch_source opencc 'https://github.com/BYVoid/OpenCC/archive/refs/tags/$REF.tar.gz' \
     "$opencc_ref" "$opencc_sha"
 cmake_build opencc -DBUILD_SHARED_LIBS=ON -DUSE_SYSTEM_MARISA=ON -DBUILD_OPENCC_JIEBA_PLUGIN=OFF
 stage_package opencc "$opencc_version" aarch64
+fi
+opencc_key=$cache_key
 
 ### leveldb ################################################################
+if ! restore_package leveldb "$leveldb_version" aarch64 "$leveldb_sha" leveldb-v1; then
 stage=$root/tmp/stage-leveldb
 mkdir -p "$stage"
 fetch_source leveldb 'https://github.com/google/leveldb/archive/refs/tags/$REF.tar.gz' \
     "$leveldb_ref" "$leveldb_sha"
 cmake_build leveldb -DBUILD_SHARED_LIBS=ON -DLEVELDB_BUILD_TESTS=OFF -DLEVELDB_BUILD_BENCHMARKS=OFF
 stage_package leveldb "$leveldb_version" aarch64
+fi
+leveldb_key=$cache_key
 
 ### yaml-cpp ###############################################################
+if ! restore_package yaml-cpp "$yaml_cpp_version" aarch64 "$yaml_cpp_sha" yaml-cpp-v2; then
 stage=$root/tmp/stage-yaml-cpp
 mkdir -p "$stage"
 fetch_source yaml-cpp 'https://github.com/jbeder/yaml-cpp/archive/refs/tags/$REF.tar.gz' \
     "$yaml_cpp_ref" "$yaml_cpp_sha"
-cmake_build yaml-cpp -DBUILD_SHARED_LIBS=ON -DYAML_CPP_BUILD_TESTS=OFF -DYAML_CPP_BUILD_TOOLS=OFF -DYAML_CPP_BUILD_CONTRIB=OFF
+cmake_build yaml-cpp -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=ON -DYAML_CPP_BUILD_TESTS=OFF -DYAML_CPP_BUILD_TOOLS=OFF -DYAML_CPP_BUILD_CONTRIB=OFF
 stage_package yaml-cpp "$yaml_cpp_version" aarch64
+fi
+yaml_key=$cache_key
 
 ### librime ################################################################
+if ! restore_package librime "$librime_version" aarch64 "$librime_sha" librime-v1 "$opencc_key" "$leveldb_key" "$yaml_key"; then
 stage=$root/tmp/stage-librime
 mkdir -p "$stage"
 fetch_source librime 'https://github.com/rime/librime/archive/refs/tags/$REF.tar.gz' \
     "$librime_ref" "$librime_sha"
 cmake_build librime -DBUILD_SHARED_LIBS=ON -DBUILD_TEST=OFF -DENABLE_LOGGING=OFF
 stage_package librime "$librime_version" aarch64
+fi
+rime_key=$cache_key
 
 ### rime-data ##############################################################
+if ! restore_package rime-data "$rime_data_version" noarch "${rime_schema_sources[@]}" rime-data-v1; then
 stage=$root/tmp/stage-rime-data
 mkdir -p "$stage"
 for entry in "${rime_schema_sources[@]}"; do
@@ -128,14 +161,18 @@ test -s "$stage/usr/share/rime-data/default.yaml"
 test -s "$stage/usr/share/rime-data/stroke.schema.yaml"
 sed -i '/^schema_list:/,/^$/ { /schema: / { /schema: luna_pinyin$/! { /schema: stroke$/!d; }; }; }' "$stage/usr/share/rime-data/default.yaml"
 stage_package rime-data "$rime_data_version" noarch
+fi
+data_key=$cache_key
 
 ### fcitx5-rime ############################################################
+if ! restore_package fcitx5-rime "$fcitx5_rime_version" aarch64 "$fcitx5_rime_sha" fcitx5-rime-v1 "$rime_key" "$data_key"; then
 stage=$root/tmp/stage-fcitx5-rime
 mkdir -p "$stage"
 fetch_source fcitx5-rime 'https://github.com/fcitx/fcitx5-rime/archive/refs/tags/$REF.tar.gz' \
     "$fcitx5_rime_ref" "$fcitx5_rime_sha"
 cmake_build fcitx5-rime
 stage_package fcitx5-rime "$fcitx5_rime_version" aarch64
+fi
 
 "$project/scripts/package-metadata" "$out"
 

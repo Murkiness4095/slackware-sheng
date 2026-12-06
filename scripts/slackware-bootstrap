@@ -58,10 +58,10 @@ slackware_install() {
     local package filename
     for package in "$@"; do
         filename=${package##*/}
-        install -d "$root/tmp/sheng-packages"
-        cp -- "$package" "$root/tmp/sheng-packages/$filename"
-        chroot "$root" /sbin/installpkg "/tmp/sheng-packages/$filename"
-        test -s "$root/var/lib/pkgtools/packages/${filename%.txz}"
+        install -d "$root/tmp/sheng-packages" || return 1
+        cp -- "$package" "$root/tmp/sheng-packages/$filename" || return 1
+        TERM=dumb chroot "$root" /sbin/installpkg "/tmp/sheng-packages/$filename" || return 1
+        test -s "$root/var/lib/pkgtools/packages/${filename%.txz}" || return 1
         rm -f -- "$root/tmp/sheng-packages/$filename"
     done
     chroot "$root" /sbin/ldconfig
