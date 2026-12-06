@@ -17,9 +17,6 @@ on:
       password:
         type: string
         default: sheng
-      publish_release:
-        type: boolean
-        default: false
       publish_repository:
         description: Publish the package set to the gh-pages slackpkg+ mirror
         type: boolean
@@ -43,7 +40,7 @@ jobs:
             if sudo apt-get install -y --no-install-recommends \
                 build-essential bc bison flex libelf-dev libssl-dev zstd kmod ccache \
                 meson ninja-build pkg-config libglib2.0-dev libqmi-glib-dev \
-                libprotobuf-c-dev libmbim-glib-dev protobuf-c-compiler python3 python3-pip; then
+                libprotobuf-c-dev libmbim-glib-dev protobuf-compiler protobuf-c-compiler python3 python3-pip; then
               break
             fi
             if (( attempt == 4 )); then exit 1; fi
@@ -178,11 +175,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      actions: read
+      pages: write
+      id-token: write
     concurrency:
-      # Shared across pipelines: never two force pushes at once.
-      group: sheng-mirror
+      # Shared across pipelines: never two deployments at once.
+      group: sheng-mirror-pages
       cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -194,16 +196,28 @@ jobs:
           name: sheng-desktop-packages
           path: dist/packages
       - name: Assemble the mirror
-        run: bash scripts/publish-mirror dist/packages dist/mirror
-      - name: Publish to the gh-pages mirror
+        run: bash scripts/publish-mirror dist/packages site
+      - uses: actions/upload-pages-artifact@v5
+        id: pages-artifact
+        with:
+          path: site
+      - name: Wait for Pages artifact metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.pages-artifact.outputs.artifact_id }}
         run: |
-          cd dist/mirror
-          git init -q -b gh-pages
-          git config user.name 'github-actions[bot]'
-          git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add -A
-          git commit -qm "mirror: $GITHUB_SHA"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" gh-pages
+          test -n "$ARTIFACT_ID"
+          for _ in $(seq 1 12); do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" \
+              --jq ".artifacts[] | select(.id == $ARTIFACT_ID and .expired == false) | .id" | grep -Fxq "$ARTIFACT_ID"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo 'Pages artifact metadata is still unavailable' >&2
+          exit 1
+      - uses: actions/deploy-pages@v5.0.1
+        id: deployment
 
   image:
     name: image (${{ inputs.partlabel }}, ${{ inputs.profile }})
@@ -276,47 +290,5 @@ jobs:
           compression-level: 6
           if-no-files-found: error
 
-  release:
-    if: >-
-      !cancelled() && inputs.publish_release &&
-      needs.image.result == 'success'
-    needs: [image]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: sheng-packages
-          path: release
-      - uses: actions/download-artifact@v4
-        with:
-          name: flash-${{ inputs.partlabel }}-${{ inputs.profile }}
-          path: release
-      - uses: actions/download-artifact@v4
-        with:
-          name: sheng-desktop-packages
-          path: release
-      - name: Checksum the assets
-        run: (cd release && sha256sum ./* > RELEASE_SHA256SUMS)
-      - name: Create the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="sheng-${{ inputs.profile }}-${{ inputs.partlabel }}-$(date -u +%Y%m%d%H%M)"
-          case "${{ inputs.partlabel }}" in
-            linux) layout="dual boot (Android stays on slot A)" ;;
-            userdata) layout="single boot (wipes Android)" ;;
-          esac
-          gh release create "$tag" release/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Slackware Sheng $tag (${{ inputs.profile }})" \
-            --notes "Slackware AArch64 -current for the Xiaomi Pad 6S Pro (sheng).
+  # (releases are published by release-images.yml after the run completes)
 
-          Profile: \`${{ inputs.profile }}\` · Layout: $layout
-
-          * \`uboot-${{ inputs.partlabel }}.img\` + \`rootfs-${{ inputs.partlabel }}-*.img\`: flash with the $layout steps in docs/install.md
-          * \`*_sheng.txz\`: device packages, installable/upgradable with \`upgradepkg\` via \`sheng-update\`
-
-          Flash instructions: docs/install.md. Rolling updates: docs/updates.md."

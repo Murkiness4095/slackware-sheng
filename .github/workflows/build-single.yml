@@ -28,10 +28,6 @@ on:
         description: First user password (visible in run inputs)
         type: string
         default: sheng
-      publish_release:
-        description: Publish a release with the flash image and packages
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -76,5 +72,4 @@ jobs:
       partlabel: userdata
       username: ${{ inputs.username || 'sheng' }}
       password: ${{ inputs.password || 'sheng' }}
-      publish_release: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release }}
-      publish_repository: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      publish_repository: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' }}
