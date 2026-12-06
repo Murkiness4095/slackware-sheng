@@ -19,3 +19,10 @@ qtee_sha=8bd34b74f7543cef648593e303a477638bd8315f5c9fc7dc90c684e646ae9278
 devauth_version=1.0
 
 firmware_version=20261113
+
+# slackpkg+ (third-party repository support for slackpkg), pinned upstream.
+# Adds the Sheng device repo as a slackpkg source so updates flow through
+# the system package manager like Arch/Void device ports do.
+slackpkgplus_commit=8fa8c614a20cbd22202ec6b5bd4e79ecb333aa56
+slackpkgplus_sha=c50d5cde463f8bc5186d4741d9e2b241f2d3c1b4ccd138796c1fc1db9c490716
+slackpkgplus_version=1.8.0

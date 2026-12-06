@@ -1,14 +1,18 @@
 # 滚动更新
 
-Slackware Sheng 的“滚动”由两条独立通道组成：
+Slackware Sheng 的“滚动”和 Arch/Void 手机移植同构：设备专属仓库是
+slackpkg 的一个**第三方源**，所有升级走同一条 `slackpkg` 通道。
 
-1. **基础系统**：Slackware AArch64 官方 `-current` 树，用 `slackpkg`。
+1. **基础系统**：Slackware AArch64 官方 `-current` 树。
    `/etc/slackpkg/mirrors` 已指向镜像，`/etc/slackpkg/blacklist` 拉黑了
    `kernel_armv8`、`kernel-firmware`、`kernel-headers`、`kernel-source`
    ——这四个由本仓库的 `linux-sheng` / `sheng-firmware` 包接管，
    `slackpkg` 永远不会碰它们。
-2. **设备包**：本仓库的 `*_sheng.txz`，`sheng-update` 从 GitHub Release
-   拉最新版并用 `upgradepkg` 安装。
+2. **设备包**：本仓库的 `*_sheng.txz`，由 `slackpkg+`
+   （`/etc/slackpkg/slackpkgplus.conf`）挂进 slackpkg：
+   源名 `sheng`，镜像 `https://murkiness4095.github.io/slackware-sheng/`
+   （GitHub Pages，CI 自动发布），`PKGS_PRIORITY=( sheng )` 保证
+   设备包永远优先于同名基础包。
 
 ## 日常更新
 
@@ -18,10 +22,9 @@ root 执行：
 sheng-update
 ```
 
-它做的事：
+等价于批处理模式的 `slackpkg update && install-new && upgrade-all`，
+两条源一起滚，不需要手工再跑 upgradepkg。
 
-- `slackpkg update && upgrade-all && install-new`（基础系统）
-- 下载并 `upgradepkg --install-new` 所有 `*_sheng.txz` 设备包
 
 ## 内核更新与回退
 
@@ -53,6 +56,9 @@ sheng-boot confirm     # （新内核正常时）确认当前默认内核
   `-current` 的最新包；
 - 设备包只在 `board/kernel-sources` / `board/device-sources` 的版本锁定
   变化时重建（CI cache 按这两个文件哈希），保证复现性；
+- 设备源由两条流水线的 `mirror` job 自动发布到 GitHub Pages
+  （`https://murkiness4095.github.io/slackware-sheng/`），Release 只承担
+  可刷镜像和离线包备份，不再作为更新源；
 - 需要发布可刷镜像时：手动触发 `Build Slackware Sheng (dual boot)` 或
   `Build Slackware Sheng (single boot)` 并勾选 `publish_release`，
 

@@ -62,7 +62,25 @@ mkdir -p "$work/src" "$firmware_root/usr/lib/firmware/updates"
     tar -xf firmware.tar.gz
     cp -a "sheng-firmware-$firmware_commit/." "$firmware_root/usr/lib/firmware/updates/"
 )
-pack "$firmware_root" sheng-firmware "$firmware_version" noarch sheng
+
+### slackpkg+ ###############################################################
+# Upstream package is noarch (bash hooks + docs); we ship the hook plus
+# the README only and own the configuration in build-rootfs.
+slackpkgplus_root=$work/slackpkgplus
+(
+    cd "$work/src"
+    download "https://codeload.github.com/zuno/slackpkgplus/tar.gz/$slackpkgplus_commit" \
+        slackpkgplus.tar.gz "$slackpkgplus_sha"
+    tar -xf slackpkgplus.tar.gz
+    src="slackpkgplus-$slackpkgplus_commit/src"
+    mkdir -p "$slackpkgplus_root/usr/libexec/slackpkg/functions.d" \
+        "$slackpkgplus_root/usr/doc/slackpkgplus-$slackpkgplus_version"
+    install -m755 "$src/slackpkgplus.sh" \
+        "$slackpkgplus_root/usr/libexec/slackpkg/functions.d/"
+    cp "$src/README" "$src/CHANGES" \
+        "$slackpkgplus_root/usr/doc/slackpkgplus-$slackpkgplus_version/"
+)
+pack "$slackpkgplus_root" slackpkgplus "$slackpkgplus_version" noarch sheng
 
 ### libssc ####################################################################
 libssc_root=$work/libssc

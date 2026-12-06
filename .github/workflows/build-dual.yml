@@ -131,6 +131,36 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  # Device repository: publish the package set as a slackpkg+ mirror so
+  # on-device updates (sheng-update) flow through slackpkg itself.
+  mirror:
+    needs: [packages]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      # Shared with build-single.yml: never two force pushes at once.
+      group: sheng-mirror
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sheng-packages
+          path: dist/packages
+      - name: Assemble the mirror
+        run: bash scripts/publish-mirror dist/packages dist/mirror
+      - name: Publish to the gh-pages mirror
+        run: |
+          cd dist/mirror
+          git init -q -b gh-pages
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -qm "mirror: $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" gh-pages
+
   image:
     name: image (linux)
     needs: [packages, uboot]

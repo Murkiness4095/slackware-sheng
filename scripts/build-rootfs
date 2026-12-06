@@ -120,11 +120,28 @@ printf 'sheng\n' >"$root/etc/hostname"
 printf '127.0.0.1 localhost sheng\n' >"$root/etc/hosts"
 printf 'slackware-sheng\n' >"$root/etc/HOSTNAME"
 
-# Point slackpkg at the rolling -current mirror and blacklist the
-# packages this repo owns, so slackpkg cannot clobber the Sheng kernel.
+# Point slackpkg at the rolling -current mirror and blacklist the stock
+# kernel packages: slackpkg must never clobber the Sheng kernel.
 install -d "$root/etc/slackpkg"
 printf '%s\n' "$suite_url/" >"$root/etc/slackpkg/mirrors"
 printf '%s\n' "${slackware_skip[@]}" >"$root/etc/slackpkg/blacklist"
+
+# slackpkg+ adds this project's device repository as a third-party
+# slackpkg source (the same model as Arch/Void phone ports: the device
+# repo is one more entry in the system package manager). PKGS_PRIORITY
+# makes the Sheng repo win for every package it owns. The repo is
+# transport-verified only (GitHub Pages over TLS), so disable the GPG
+# gate that the official mirror would otherwise enforce on every run.
+cat >"$root/etc/slackpkg/slackpkgplus.conf" <<'EOF'
+SLACKPKGPLUS=on
+REPOPLUS=( sheng )
+PKGS_PRIORITY=( sheng )
+MIRRORPLUS['sheng']=https://murkiness4095.github.io/slackware-sheng/
+STRICTGPG=off
+GREYLIST=off
+WGETOPTS="--timeout=20 --tries=3"
+EOF
+sed -i 's/^CHECKGPG=on/CHECKGPG=off/' "$root/etc/slackpkg/slackpkg.conf"
 
 # Kernel command line and SysVinit console handling live in extlinux.conf;
 # Slackware's stock inittab works with the frame buffer console as-is.

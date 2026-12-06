@@ -48,6 +48,7 @@ scripts/build-kernel   交叉/原生编译 Image、DTB、模块
 scripts/build-packages 打全部 *_sheng.txz + PACKAGES.TXT
 scripts/build-rootfs   组装 ext4 rootfs + extlinux + SysVinit 胶水
 scripts/sparse-rootfs  压缩成 Android sparse 镜像（fastboot flash 用）
+scripts/publish-mirror 组装 slackpkg+ 设备源（CI 推到 GitHub Pages）
 .github/workflows/     CI：build-dual.yml / build-single.yml 两条独立流水线，各自 packages → uboot → image → release
 ```
 
