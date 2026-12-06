@@ -262,8 +262,7 @@ jobs:
           if-no-files-found: error
 
   desktop:
-    if: inputs.profile != 'tty' || inputs.publish_repository
-    needs: slackware
+    needs: [slackware, packages]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
@@ -360,7 +359,7 @@ jobs:
     if: >-
       !cancelled() && needs.slackware.result == 'success' &&
       needs.packages.result == 'success' && needs.uboot.result == 'success' &&
-      (inputs.profile == 'tty' || needs.desktop.result == 'success')
+      needs.desktop.result == 'success'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
     env:
@@ -378,12 +377,10 @@ jobs:
         working-directory: dist/packages
         run: *verify_packages
       - uses: actions/download-artifact@v4
-        if: inputs.profile != 'tty'
         with:
           name: sheng-desktop-packages
           path: dist/packages-desktop
       - name: Verify downloaded desktop packages
-        if: inputs.profile != 'tty'
         working-directory: dist/packages-desktop
         run: *verify_packages
       - uses: actions/download-artifact@v4

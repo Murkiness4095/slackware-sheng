@@ -25,7 +25,7 @@ An optional repository secret `SHENG_PASSWORD` sets the initial password on manu
 
 1. Check shell syntax and package management regression tests.
 2. Obtain the official package manifest digest. Each build verifies the manifest signature and uses the same digest.
-3. Compile the board kernel on an ARM64 runner and device userspace in a native Slackware chroot. Graphical profiles and repository publishing also build Rime packages.
+3. Compile the kernel on an ARM64 runner and device and input-method packages in Slackware chroots; subsequent jobs reuse the official package downloads.
 4. Build U-Boot for the selected layout, install the base and device packages with pkgtools, and generate extlinux entries.
 5. Check the filesystem, convert to Android sparse format, and upload artifacts.
 
@@ -39,10 +39,11 @@ Use an AArch64 Linux host with root access, sufficient disk space and loop devic
 
 ```sh
 sudo bash scripts/build-packages dist/packages
+sudo bash scripts/build-desktop-packages dist/packages-desktop
 bash scripts/build-uboot dist/uboot linux
 sudo bash scripts/build-rootfs dist/image linux sheng sheng tty
 ```
 
-For graphical images, first run `sudo bash scripts/build-desktop-packages dist/packages-desktop`, then select the corresponding profile. Source pins live in `board/` and `scripts/desktop-sources`. Set `SHENG_PACKAGE_CACHE` to reuse downloads. Run `bash scripts/test-package-artifacts` and `bash scripts/test-slackware-bootstrap` to check package format and download handling.
+All images include Fastfetch, Firefox, Chinese fonts and Rime; TTY does not launch a graphical session. Source pins live in `board/` and `scripts/desktop-sources`. Set `SHENG_PACKAGE_CACHE` to reuse downloads.
 
 Successful builds are not proof of device functionality. See [hardware validation](hardware.en.md).

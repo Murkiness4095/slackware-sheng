@@ -121,11 +121,12 @@ fi
 leveldb_key=$cache_key
 
 ### yaml-cpp ###############################################################
-if ! restore_package yaml-cpp "$yaml_cpp_version" aarch64 "$yaml_cpp_sha" yaml-cpp-v2; then
+if ! restore_package yaml-cpp "$yaml_cpp_version" aarch64 "$yaml_cpp_sha" yaml-cpp-v3; then
 stage=$root/tmp/stage-yaml-cpp
 mkdir -p "$stage"
 fetch_source yaml-cpp 'https://github.com/jbeder/yaml-cpp/archive/refs/tags/$REF.tar.gz' \
     "$yaml_cpp_ref" "$yaml_cpp_sha"
+sed -i '1i#include <cstdint>' "$root/build/yaml-cpp/src/emitterutils.cpp"
 cmake_build yaml-cpp -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=ON -DYAML_CPP_BUILD_TESTS=OFF -DYAML_CPP_BUILD_TOOLS=OFF -DYAML_CPP_BUILD_CONTRIB=OFF
 stage_package yaml-cpp "$yaml_cpp_version" aarch64
 fi

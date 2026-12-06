@@ -103,6 +103,21 @@ SHENG_DEVICE_SNAPSHOT=$(sha256sum "$work/CHECKSUMS.md5" | cut -d' ' -f1)
 export SHENG_DEVICE_SNAPSHOT
 native_key=$SHENG_DEVICE_SNAPSHOT
 
+fastfetch_recipe() {
+    download "https://codeload.github.com/fastfetch-cli/fastfetch/tar.gz/refs/tags/$fastfetch_version" "$work/fastfetch.tar.gz" "$fastfetch_sha"
+    mkdir -p "$buildroot/build/fastfetch"
+    tar -xf "$work/fastfetch.tar.gz" --strip-components=1 -C "$buildroot/build/fastfetch"
+    in_source fastfetch cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_FLASHFETCH=OFF -DBUILD_TESTS=OFF
+    in_source fastfetch cmake --build build -j "$(nproc)"
+    in_source fastfetch env DESTDIR=/stage/fastfetch cmake --install build --strip
+    mkdir -p "$buildroot/stage/fastfetch/install"
+    printf 'fastfetch: fastfetch (system information tool)\n' > "$buildroot/stage/fastfetch/install/slack-desc"
+    pack "$buildroot/stage/fastfetch" fastfetch "$fastfetch_version" aarch64 sheng
+}
+fastfetch_version=2.57.1
+fastfetch_sha=ab09e4954d99377b5ba15d74cb2d7c9efb82af12788b3a009c40c804371af588
+build_cached_package fastfetch_recipe "fastfetch-$fastfetch_version-aarch64-1_sheng.txz" "$out" "$common_key" "$native_key" "$fastfetch_sha"
+
 # Slackware -current provides protobuf, but not the protobuf-c runtime/compiler.
 protobuf_recipe() {
 protobuf_c_root=$buildroot/stage/protobuf-c

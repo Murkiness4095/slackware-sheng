@@ -25,7 +25,7 @@ push / PR 默认构建 TTY。双系统主分支 push 另发布签名软件包仓
 
 1. 轻量检查：Shell 语法及包管理回归测试。
 2. 获取官方包清单摘要；每个构建任务验证清单签名并绑定同一摘要。
-3. ARM64 runner 编译板级内核，使用原生 Slackware chroot 编译设备用户态包。图形 profile 或软件源发布任务另建 Rime 软件包。
+3. ARM64 runner 编译板级内核，在 Slackware chroot 编译设备及通用输入法软件包；后续任务复用已下载的官方包。
 4. 构建对应布局的 U-Boot，使用 pkgtools 安装基础系统和设备包，生成 extlinux 配置。
 5. 检查文件系统、生成 sparse 镜像并上传 artifacts。
 
@@ -39,10 +39,11 @@ push / PR 默认构建 TTY。双系统主分支 push 另发布签名软件包仓
 
 ```sh
 sudo bash scripts/build-packages dist/packages
+sudo bash scripts/build-desktop-packages dist/packages-desktop
 bash scripts/build-uboot dist/uboot linux
 sudo bash scripts/build-rootfs dist/image linux sheng sheng tty
 ```
 
-构建图形镜像前执行 `sudo bash scripts/build-desktop-packages dist/packages-desktop`，并传入相应 profile。源码版本锁定位于 `board/` 和 `scripts/desktop-sources`。可用 `SHENG_PACKAGE_CACHE` 指定下载缓存目录。运行 `bash scripts/test-package-artifacts` 与 `bash scripts/test-slackware-bootstrap` 检查包格式和下载行为。
+所有镜像包含 Fastfetch、Firefox、中文字体和 Rime；TTY 不启动图形会话。源码版本锁定位于 `board/` 和 `scripts/desktop-sources`。可用 `SHENG_PACKAGE_CACHE` 指定下载缓存目录。
 
 构建成功不等于设备启动成功，实机检查见[硬件指南](hardware.md)。
