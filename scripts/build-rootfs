@@ -55,9 +55,10 @@ mkdir "$root"
 
 ### fetch the package tree ###############################################
 suite_url=${slackware_mirror%/}/$slackware_suite
-suite_url=${slackware_mirror%/}/$slackware_suite
 curl -fsSL --retry 3 -o "$work/CHECKSUMS.md5" "$suite_url/CHECKSUMS.md5"
 printf 'manifest sha256 %s\n' "$(sha256sum "$work/CHECKSUMS.md5" | awk '{print $1}')"
+# The stock kernel packages are replaced by this repo's own.
+skip_re=$(printf '|%s' "${slackware_skip[@]}"); skip_re=${skip_re:1}
 packages=()
 for series in $slackware_series; do
     while read -r md5 path; do
