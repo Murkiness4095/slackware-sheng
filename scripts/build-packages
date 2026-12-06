@@ -144,8 +144,9 @@ devauth_root=$work/sheng-devauth
     download "https://codeload.github.com/ianchb/xiaomi-sheng-fingerprint/tar.gz/$qtee_commit" \
         qtee.tar.gz "$qtee_sha"
     tar -xf qtee.tar.gz
+    # SHA256SUMS paths are relative to the fingerprint repository root.
+    ( cd "xiaomi-sheng-fingerprint-$qtee_commit" && sha256sum -c prebuilt/aarch64/SHA256SUMS )
     cd "sheng_devauth-$devauth_commit"
-    sha256sum -c ../"xiaomi-sheng-fingerprint-$qtee_commit"/prebuilt/aarch64/SHA256SUMS
     sed -i 's@/usr/lib/firmware/qcom/sm8550/sheng@/usr/lib/firmware/updates/qcom/sm8550/sheng@' main.c
     make
     runtime=$work/src/xiaomi-sheng-fingerprint-$qtee_commit
