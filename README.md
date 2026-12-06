@@ -11,7 +11,7 @@
 | 下载镜像、刷机及切换 Android | [安装指南](docs/install.md) |
 | 选择桌面、配置输入法和旋转 | [桌面配置](docs/desktop.md) |
 | 查看外设接入和验收状态 | [Sheng 设备功能](docs/hardware.md) |
-| 手动升级内核和回退 | [手动升级与内核回退](docs/updates.md) |
+| 滚动更新与内核回退 | [滚动更新与内核回退](docs/updates.md) |
 | 自定义构建、了解 CI 与包管理 | [构建指南](docs/build.md) |
 
 [单系统构建](https://github.com/Murkiness4095/slackware-sheng/actions/workflows/single-boot.yml) · [双系统构建](https://github.com/Murkiness4095/slackware-sheng/actions/workflows/dual-boot.yml)

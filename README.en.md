@@ -11,7 +11,7 @@ Single boot uses `userdata`. Dual boot preserves Android in slot A and its user 
 | Download, flash, or return to Android | [Installation](docs/install.en.md) |
 | Choose a desktop, set up input and rotation | [Desktop configuration](docs/desktop.en.md) |
 | Check hardware integration and validation | [Sheng hardware](docs/hardware.en.md) |
-| Manually upgrade or roll back the kernel | [Manual upgrades and rollback](docs/updates.en.md) |
+| Rolling updates and kernel rollback | [Rolling updates and kernel rollback](docs/updates.en.md) |
 | Customize the build and understand CI | [Build guide](docs/build.en.md) |
 
 [Single-boot builds](https://github.com/Murkiness4095/slackware-sheng/actions/workflows/single-boot.yml) · [Dual-boot builds](https://github.com/Murkiness4095/slackware-sheng/actions/workflows/dual-boot.yml)
