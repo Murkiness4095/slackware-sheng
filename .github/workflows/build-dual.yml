@@ -34,7 +34,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: build-dual-${{ github.ref }}
