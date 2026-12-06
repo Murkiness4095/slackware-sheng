@@ -71,7 +71,7 @@ jobs:
           if-no-files-found: error
 
   uboot:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     strategy:
       fail-fast: false
