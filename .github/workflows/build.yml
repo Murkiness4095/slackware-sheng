@@ -200,6 +200,8 @@ jobs:
         with:
           name: sheng-packages
           overwrite: true
+          compression-level: 0
+          retention-days: 7
           path: |
             dist/packages/*.txz
             dist/packages/PACKAGES.TXT
@@ -257,6 +259,7 @@ jobs:
           overwrite: true
           path: dist/uboot/
           compression-level: 0
+          retention-days: 7
           if-no-files-found: error
 
   desktop:
@@ -344,6 +347,8 @@ jobs:
         with:
           name: sheng-desktop-packages
           overwrite: true
+          compression-level: 0
+          retention-days: 7
           path: |
             dist/packages-desktop/*.txz
             dist/packages-desktop/PACKAGES.TXT
