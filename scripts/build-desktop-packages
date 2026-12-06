@@ -71,6 +71,15 @@ for entry in "${packages[@]}"; do
     fi
     echo "$md5  $file" | md5sum -c - >/dev/null
     tar -C "$root" -xpf "$file"
+done
+
+# Slackware's doinst scripts are self-contained (they define their own
+# config() helpers) and run from / inside the target — but only after
+# every package is extracted: chrooting earlier fails on packages whose
+# ELF interpreter has not landed yet.
+for entry in "${packages[@]}"; do
+    path=${entry#* }
+    file=$pkgdir/${path#./slackware/}
     if [[ -f $root/install/doinst.sh ]]; then
         chroot "$root" /bin/bash -c 'cd / && ./install/doinst.sh' || true
     fi
