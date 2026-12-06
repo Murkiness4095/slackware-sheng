@@ -16,10 +16,6 @@ on:
         type: choice
         options: [tty, kde, niri, umbriel, gnome]
         default: tty
-      test_all_desktops:
-        description: Build all registered desktops independently
-        type: boolean
-        default: false
       username:
         description: First user name
         type: string
@@ -31,6 +27,9 @@ on:
 
 permissions:
   contents: write
+  actions: read
+  pages: write
+  id-token: write
 
 concurrency:
   group: build-single-${{ github.ref }}
@@ -38,34 +37,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  desktop-profiles:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_all_desktops }}
-    runs-on: ubuntu-24.04
-    outputs:
-      profiles: ${{ steps.list.outputs.profiles }}
-    steps:
-      - uses: actions/checkout@v4
-      - id: list
-        run: |
-          profiles=$(scripts/desktop-profiles --graphical | jq -Rsc 'split("\n") | map(select(length > 0))')
-          printf 'profiles=%s\n' "$profiles" >> "$GITHUB_OUTPUT"
-
-  desktop-matrix:
-    needs: desktop-profiles
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_all_desktops }}
-    strategy:
-      fail-fast: false
-      matrix:
-        profile: ${{ fromJSON(needs.desktop-profiles.outputs.profiles) }}
-    uses: ./.github/workflows/build.yml
-    with:
-      profile: ${{ matrix.profile }}
-      partlabel: userdata
-      username: ${{ inputs.username || 'sheng' }}
-      password: ${{ inputs.password || 'sheng' }}
-
   build:
-    if: ${{ !inputs.test_all_desktops }}
     uses: ./.github/workflows/build.yml
     with:
       profile: ${{ inputs.profile || 'tty' }}

@@ -1,0 +1,48 @@
+#!/bin/sh
+# Targeted reboot for the Xiaomi Pad 6S Pro (sheng).
+#
+#   sheng-reboot bootloader   # reboot into fastboot
+#   sheng-reboot recovery     # reboot into recovery/bootmenu
+#
+# Same mechanism as the guix/void/gentoo sheng ports: the device tree
+# carries a reboot-mode node backed by nvmem; rebooting with
+# LINUX_REBOOT_CMD_RESTART2 and the target string makes the
+# nvmem-reboot-mode driver store the reason for U-Boot to act on.
+set -eu
+
+if [ "$#" -ne 1 ]; then exec /sbin/reboot "$@"; fi
+case "$1" in
+    bootloader|recovery) target=$1 ;;
+    *) exec /sbin/reboot "$@" ;;
+esac
+
+dt=/sys/firmware/devicetree/base
+node=$dt/reboot-mode
+driver=/sys/bus/platform/drivers/nvmem-reboot-mode
+if [ "$(id -u)" -ne 0 ]; then
+    printf 'sheng-reboot: run this command with sudo.\n' >&2
+    exit 1
+fi
+
+modprobe -q nvmem-reboot-mode || :
+bound=false
+for link in "$driver"/*/of_node; do
+    if [ "$(readlink -f "$link" || :)" = "$node" ]; then
+        bound=true
+        break
+    fi
+done
+if [ ! -r "$dt/compatible" ] ||
+    ! tr '\000' '\n' < "$dt/compatible" | grep -Fxq 'xiaomi,sheng' ||
+    [ ! -e "$node/mode-$target" ] || [ "$bound" = false ]; then
+    printf 'sheng-reboot: reboot target %s is unavailable on this device.\n' "$target" >&2
+    exit 1
+fi
+
+state=/run/sheng-reboot
+if ! (umask 077; mkdir "$state"); then
+    printf 'sheng-reboot: a targeted reboot is already pending.\n' >&2
+    exit 1
+fi
+printf '%s\n' "$target" > "$state/target"
+exec /sbin/reboot
