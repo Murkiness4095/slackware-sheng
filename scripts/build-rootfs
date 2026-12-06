@@ -114,8 +114,9 @@ printf 'extracted %d packages\n' "${#packages[@]}"
 for entry in "${packages[@]}"; do
     path=${entry#* }
     if [[ -f $root/install/doinst.sh ]]; then
+        mkdir -p "$root/var/lock"
         PATH="$root/usr/sbin:$root/usr/bin:$root/sbin:$root/bin:$PATH" \
-            bash -c 'cd "$0" && PATH="$PWD/usr/sbin:$PWD/usr/bin:$PWD/sbin:$PWD/bin:$PATH" bash ./install/doinst.sh' "$root" ||
+            bash -c 'cd "$0" && exec 9>>var/lock/.pkgtools.lock && PATH="$PWD/usr/sbin:$PWD/usr/bin:$PWD/sbin:$PWD/bin:$PATH" bash ./install/doinst.sh' "$root" ||
             printf 'build-rootfs: doinst.sh failed for %s (continuing)\n' "${path##*/}" >&2
     fi
     rm -rf "$root/install"
@@ -216,8 +217,9 @@ install_local_packages() {
     for package in "$@"; do
         tar -C "$root" -xpf "$package"
         if [[ -f $root/install/doinst.sh ]]; then
-            PATH="$root/usr/sbin:$root/usr/bin:$root/sbin:$root/bin:$PATH" \
-            bash -c 'cd "$0" && PATH="$PWD/usr/sbin:$PWD/usr/bin:$PWD/sbin:$PWD/bin:$PATH" bash ./install/doinst.sh' "$root" ||
+            mkdir -p "$root/var/lock"
+        PATH="$root/usr/sbin:$root/usr/bin:$root/sbin:$root/bin:$PATH" \
+            bash -c 'cd "$0" && exec 9>>var/lock/.pkgtools.lock && PATH="$PWD/usr/sbin:$PWD/usr/bin:$PWD/sbin:$PWD/bin:$PATH" bash ./install/doinst.sh' "$root" ||
                 printf 'build-rootfs: doinst.sh failed for %s\n' "${package##*/}" >&2
         fi
         rm -rf "$root/install"
