@@ -1,0 +1,15 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+
+#-----|----handy-ruler----------------------------------------------------|
+sheng-audio: sheng-audio (ALSA UCM profile for Xiaomi Pad 6S Pro)
+sheng-audio:
+sheng-audio: ALSS UCM2 profile for the Sheng sound card (speakers and
+sheng-audio: microphones) via the conf.d/sm8550 override.
+sheng-audio:
+sheng-audio:
+sheng-audio:
+sheng-audio:
+sheng-audio:
+sheng-audio:
+sheng-audio:

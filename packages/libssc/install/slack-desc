@@ -1,0 +1,14 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+
+#-----|----handy-ruler----------------------------------------------------|
+libssc: libssc (client library for Qualcomm Sensor Core)
+libssc:
+libssc: Client library for Qualcomm Sensors Stream Collector (SSC) over
+libssc: the FastRPC interface; used by the Sheng touch service and
+libssc: sensor clients.
+libssc:
+libssc: Upstream: https://codeberg.org/DylanVanAssche/libssc
+libssc:
+libssc:
+libssc:

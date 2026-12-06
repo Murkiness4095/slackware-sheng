@@ -1,0 +1,14 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+
+#-----|----handy-ruler----------------------------------------------------|
+xiaomi-sheng-thp: xiaomi-sheng-thp (touch and stylus service for Sheng)
+xiaomi-sheng-thp:
+xiaomi-sheng-thp: Touch and stylus input service for the Xiaomi Pad 6S
+xiaomi-sheng-thp: Pro THP touch panel. Started by
+xiaomi-sheng-thp: /etc/rc.d/rc.sheng-services under SysVinit.
+xiaomi-sheng-thp:
+xiaomi-sheng-thp: Upstream: https://github.com/ianchb/xiaomi-sheng-thp
+xiaomi-sheng-thp:
+xiaomi-sheng-thp:
+xiaomi-sheng-thp:

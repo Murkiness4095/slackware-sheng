@@ -1,0 +1,11 @@
+# Board kernel inputs.
+#
+# The Sheng kernel is the mainline-based sm8550 tree maintained for
+# debian-sheng; the defconfig comes from the same project so the device
+# tree, UFS, display and touch blocks stay consistent with the other ports.
+kernel_commit=dad79b2aad08bfda4c18be5e1252d493ca58c5f7
+kernel_sha=48586e7e332002676e91a6b42e18ac2f4742e3b3166688e992151f5ea34e63ff
+config_commit=a93aaa1eff77a2bf0552b8dafaa35c1e0880317f
+config_sha=cdb60fdfa86c8a16f0d146c961c8acf81be0a5d371e4c46c75526af055b92482
+kernel_version=7.3.6
+kernel_revision=1

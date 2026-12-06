@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# makepkg PAYLOAD_DIR NAME VERSION ARCH BUILD [TAG]
+#
+# Packs PAYLOAD_DIR (already in target layout, plus install/slack-desc and
+# optionally install/doinst.sh) into a Slackware .txz package.
+set -euo pipefail
+
+payload=$(realpath -m "${1:?usage: makepkg PAYLOAD_DIR NAME VERSION ARCH BUILD [TAG]}")
+name=$2 version=$3 arch=$4 build=$5 tag=${6:-}
+
+[[ -f $payload/install/slack-desc ]] || {
+    printf 'makepkg: %s has no install/slack-desc\n' "$payload" >&2
+    exit 1
+}
+
+archive=$name-$version-$arch-$build${tag:+_$tag}.txz
+tar -C "$payload" \
+    --sort=name --owner=0 --group=0 --numeric-owner \
+    --exclude='install/slack-desc' -cf - . | xz -9 >"$archive"
+printf '%s\n' "$PWD/$archive"

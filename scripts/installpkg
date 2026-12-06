@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# installpkg ROOT PKG.txz [PKG.txz...]
+#
+# Minimal Slackware package installer for image builds: extracts each
+# archive into ROOT, then runs every package's install/doinst.sh chrooted
+# into ROOT with the working directory at /. Slackware's doinst.sh scripts
+# define their own config()/preserve() helpers and use relative paths, so
+# no installpkg state is needed. Runs on a native aarch64 host.
+set -euo pipefail
+
+root=$(realpath -m "${1:?usage: installpkg ROOT PKG.txz [PKG.txz...]}")
+shift
+(( $# > 0 )) || { echo 'installpkg: no packages given' >&2; exit 1; }
+
+run_doinst() {
+    local package=$1
+    [[ -f $root/install/doinst.sh ]] || return 0
+    chroot "$root" /bin/bash -c "cd / && ./install/doinst.sh" ||
+        printf 'installpkg: doinst.sh failed for %s (continuing)\n' "$package" >&2
+    rm -rf "$root/install"
+}
+
+for package in "$@"; do
+    package=$(realpath "$package")
+    tar -C "$root" -xpf "$package"
+    run_doinst "$package"
+done
+
+chroot "$root" /sbin/ldconfig 2>/dev/null || true

@@ -1,0 +1,18 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+# Line up the first '|' over the last '|' in the base description, and
+# you can add your own lines after it.  Make sure each line is 79 chars or
+# less, and a '|' character in the final column.  Both are required.
+
+#-----|----handy-ruler----------------------------------------------------|
+sheng-base: sheng-base (board integration for Xiaomi Pad 6S Pro on Slackware)
+sheng-base:
+sheng-base: U-Boot extlinux boot management (sheng-boot) with kernel fallback
+sheng-base: entries, SysVinit service control for the Sheng board daemons,
+sheng-base: first-boot root filesystem growth and the sheng-update rolling
+sheng-base: update helper.
+sheng-base:
+sheng-base: Project:  https://github.com/Murkiness4095/slackware-sheng
+sheng-base:
+sheng-base:
+sheng-base:

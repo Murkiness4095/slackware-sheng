@@ -1,0 +1,6 @@
+dist/
+build/
+work/
+*.img
+*.txz
+__pycache__/

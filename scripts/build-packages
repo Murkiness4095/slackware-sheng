@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# build-packages OUTPUT_DIR
+#
+# Builds every Sheng Slackware package and drops the .txz files plus a
+# PACKAGES.TXT manifest into OUTPUT_DIR. Meant to run natively on an
+# aarch64 host (GitHub ARM64 runners); the kernel part cross-builds on
+# x86_64 when a cross toolchain is installed.
+set -euo pipefail
+
+project=$(cd "$(dirname "$0")/.." && pwd)
+source "$project/board/kernel-sources"
+source "$project/board/device-sources"
+source "$project/board/image-sources"
+source "$project/scripts/download"
+
+out=$(realpath -m "${1:?usage: build-packages OUTPUT_DIR}")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$out"
+
+pack() {
+    # pack PAYLOAD NAME VERSION ARCH [TAG]
+    local payload=$1 name=$2 version=$3 arch=$4 tag=${5:-}
+    cp -a "$project/packages/$name/install" "$payload/install"
+    local build archive
+    build=1
+    archive=$($project/scripts/makepkg "$payload" "$name" "$version" "$arch" "$build" "$tag")
+    cp -- "$archive" "$out/"
+    printf '%s\n' "$name $(basename "$archive")" >>"$out/.built"
+    printf 'built %s\n' "${archive##*/}"
+}
+
+manifest_entry() {
+    # manifest_entry NAME FILE — emits a PACKAGES.TXT record for slackpkg.
+    local name=$1 file=$2
+    {
+        printf 'PACKAGE NAME:     %s\n' "$(basename "$file" .txz)"
+        printf 'PACKAGE LOCATION:  ./%s\n' "$(basename "$file")"
+        printf 'PACKAGE SIZE (compressed):  %s K\n' "$(( $(stat -c%s "$file") / 1024 ))"
+        printf 'PACKAGE DESCRIPTION:\n'
+        tar -xOf "$file" install/slack-desc 2>/dev/null |
+            grep "^$name:" || true
+        printf '\n'
+    } >>"$out/PACKAGES.TXT"
+}
+
+### linux-sheng ###############################################################
+kernel_payload=$work/linux-sheng-payload
+"$project/scripts/build-kernel" "$kernel_payload"
+kernel_root=$work/linux-sheng
+mkdir -p "$kernel_root/usr/lib/sheng-kernel"
+cp -a "$kernel_payload/." "$kernel_root/usr/lib/sheng-kernel/"
+pack "$kernel_root" linux-sheng "$kernel_version" aarch64 sheng
+
+### sheng-firmware ############################################################
+firmware_root=$work/sheng-firmware
+mkdir -p "$work/src" "$firmware_root/usr/lib/firmware/updates"
+(
+    cd "$work/src"
+    download "https://codeload.github.com/ianchb/sheng-firmware/tar.gz/$firmware_commit" \
+        firmware.tar.gz "$firmware_sha"
+    tar -xf firmware.tar.gz
+    cp -a "sheng-firmware-$firmware_commit/." "$firmware_root/usr/lib/firmware/updates/"
+)
+pack "$firmware_root" sheng-firmware "$firmware_version" noarch sheng
+
+### libssc ####################################################################
+libssc_root=$work/libssc
+(
+    cd "$work/src"
+    download "https://codeberg.org/DylanVanAssche/libssc/archive/$libssc_commit.tar.gz" \
+        libssc.tar.gz "$libssc_sha"
+    tar -xf libssc.tar.gz
+    meson setup build libssc -Dprefix=/usr -Dbuildtype=release
+    meson compile -C build
+    DESTDIR="$libssc_root" meson install -C build
+)
+pack "$libssc_root" libssc "$libssc_version" aarch64 sheng
+
+### xiaomi-sheng-thp ##########################################################
+thp_root=$work/xiaomi-sheng-thp
+(
+    cd "$work/src"
+    download "https://codeload.github.com/ianchb/xiaomi-sheng-thp/tar.gz/$thp_commit" \
+        thp.tar.gz "$thp_sha"
+    tar -xf thp.tar.gz
+    make -C "xiaomi-sheng-thp-$thp_commit" \
+        LIBEXECDIR=/usr/lib/sheng DOCDIR=/usr/doc/xiaomi-sheng-thp-$thp_version
+    make -C "xiaomi-sheng-thp-$thp_commit" install \
+        LIBEXECDIR=/usr/lib/sheng SYSTEMD_UNIT_DIR=/usr/lib/sheng/.unused-systemd \
+        DOCDIR=/usr/doc/xiaomi-sheng-thp-$thp_version DESTDIR="$thp_root"
+    rm -rf "$thp_root/usr/lib/sheng/.unused-systemd"
+)
+pack "$thp_root" xiaomi-sheng-thp "$thp_version" aarch64 sheng
+
+### sheng-mipps-auth ###########################################################
+mipps_root=$work/sheng-mipps-auth
+(
+    cd "$work/src"
+    download "https://codeload.github.com/ianchb/xiaomi-mipps-auth/tar.gz/$mipps_commit" \
+        mipps.tar.gz "$mipps_sha"
+    tar -xf mipps.tar.gz
+    cd "xiaomi-mipps-auth-$mipps_commit"
+    patch -p1 <"$project/packages/sheng-mipps-auth/skip-unsupported-before-role-swap.patch"
+    sed -i 's|/usr/libexec/xiaomi-mipps-auth|/usr/lib/sheng/xiaomi-mipps-auth|g' \
+        90-xiaomi-mipps-auth.rules
+    install -Dm755 xiaomi-mipps-auth "$mipps_root/usr/lib/sheng/xiaomi-mipps-auth"
+    install -Dm644 90-xiaomi-mipps-auth.rules \
+        "$mipps_root/usr/lib/udev/rules.d/90-xiaomi-mipps-auth.rules"
+)
+pack "$mipps_root" sheng-mipps-auth "$mipps_version" aarch64 sheng
+
+### sheng-devauth #############################################################
+devauth_root=$work/sheng-devauth
+(
+    cd "$work/src"
+    download "https://codeload.github.com/ianchb/sheng_devauth/tar.gz/$devauth_commit" \
+        devauth.tar.gz "$devauth_sha"
+    tar -xf devauth.tar.gz
+    download "https://codeload.github.com/ianchb/xiaomi-sheng-fingerprint/tar.gz/$qtee_commit" \
+        qtee.tar.gz "$qtee_sha"
+    tar -xf qtee.tar.gz
+    cd "sheng_devauth-$devauth_commit"
+    sha256sum -c ../"xiaomi-sheng-fingerprint-$qtee_commit"/prebuilt/aarch64/SHA256SUMS
+    sed -i 's@/usr/lib/firmware/qcom/sm8550/sheng@/usr/lib/firmware/updates/qcom/sm8550/sheng@' main.c
+    make
+    runtime=$work/src/xiaomi-sheng-fingerprint-$qtee_commit
+    install -Dm755 xiaomi_devauth "$devauth_root/usr/bin/xiaomi_devauth"
+    install -Dm755 "$runtime/prebuilt/aarch64/qteesupplicant" "$devauth_root/usr/libexec/qteesupplicant"
+    install -Dm755 "$runtime/prebuilt/aarch64/sfs_config" "$devauth_root/usr/libexec/fpc-sfs-config"
+    for listener in "$runtime"/prebuilt/aarch64/qtee-listeners/*.so.1.0.0; do
+        filename=${listener##*/}
+        install -Dm644 "$listener" "$devauth_root/usr/lib/qtee-listeners/$filename"
+        ln -sf "$filename" "$devauth_root/usr/lib/qtee-listeners/${filename%.0.0}"
+    done
+    install -Dm644 "$runtime/udev/99-qcomtee-fpc.rules" \
+        "$devauth_root/usr/lib/udev/rules.d/99-qcomtee-fpc.rules"
+    # The TEE firmware files the daemon copies at runtime.
+    install -d "$devauth_root/usr/lib/firmware/updates/qcom/sm8550/sheng"
+    # The TEE firmware files the daemon copies at runtime.
+    cp -a "$runtime/prebuilt/aarch64/firmware/." \
+        "$devauth_root/usr/lib/firmware/updates/qcom/sm8550/sheng/" 2>/dev/null || true
+)
+pack "$devauth_root" sheng-devauth "$devauth_version" aarch64 sheng
+
+### tree packages: sheng-base, sheng-audio #####################################
+for name in sheng-base sheng-audio; do
+    root=$work/$name
+    cp -a "$project/packages/$name/root" "$root"
+    case $name in
+        sheng-base) version=1.0 ;;
+        sheng-audio) version=1.0 ;;
+    esac
+    pack "$root" "$name" "$version" any sheng
+done
+
+### manifest ##################################################################
+: >"$out/PACKAGES.TXT"
+while read -r name file; do
+    manifest_entry "$name" "$out/$file"
+done <"$out/.built"
+rm -f "$out/.built"
+sha256sum "$out"/*."txz" >"$out/SHA256SUMS"

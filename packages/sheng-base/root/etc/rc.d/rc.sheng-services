@@ -1,0 +1,45 @@
+#!/bin/sh
+# Starts and stops the Sheng board services under SysVinit.
+# Called from /etc/rc.d/rc.local (start) and rc.0/rc.6 (stop).
+thp=/usr/lib/sheng/xiaomi-sheng-thp
+mipps=/usr/lib/sheng/xiaomi-mipps-auth
+devauth=/usr/bin/xiaomi_devauth
+qtee=/usr/libexec/qteesupplicant
+
+start() {
+  if [ -x /sbin/modprobe ] || [ -x /usr/sbin/modprobe ]; then
+    modprobe uinput 2>/dev/null
+  fi
+  if [ -x "$thp" ]; then
+    echo "Starting sheng-thp:  $thp"
+    "$thp" >/dev/null 2>&1 &
+  fi
+  if [ -x "$mipps" ]; then
+    echo "Starting sheng-mipps-auth:  $mipps"
+    "$mipps" >/dev/null 2>&1 &
+  fi
+  if [ -x "$qtee" ]; then
+    echo "Starting qteesupplicant:  $qtee"
+    "$qtee" >/dev/null 2>&1 &
+  fi
+  if [ -x "$devauth" ]; then
+    echo "Starting sheng-devauth:  $devauth"
+    "$devauth" >/dev/null 2>&1 &
+  fi
+}
+
+stop() {
+  for name in xiaomi_devauth qteesupplicant xiaomi-mipps-auth xiaomi-sheng-thp; do
+    if pid=$(pidof "$name" 2>/dev/null); then
+      echo "Stopping $name."
+      kill "$pid" 2>/dev/null
+    fi
+  done
+}
+
+case "$1" in
+  start) start ;;
+  stop)  stop  ;;
+  restart) stop; sleep 1; start ;;
+  *) echo "Usage: $0 start|stop|restart" >&2; exit 1 ;;
+esac

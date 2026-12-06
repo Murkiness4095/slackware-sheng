@@ -1,0 +1,58 @@
+#!/bin/bash
+# Rolling update helper for Slackware Sheng.
+#
+# 1. Refreshes the base system from the Slackware AArch64 -current mirror
+#    via slackpkg (the Sheng kernel packages are blacklisted there).
+# 2. Downloads the newest device packages from this project's GitHub
+#    release and installs them with upgradepkg, which re-runs each
+#    doinst.sh and refreshes the extlinux boot entries (keeping the
+#    previous kernel as the U-Boot bootmenu fallback).
+set -euo pipefail
+
+repo_api=${SHENG_RELEASE_API:-https://api.github.com/repos/Murkiness4095/slackware-sheng/releases/latest}
+cache=/var/cache/sheng-update
+target_packages='^(linux-sheng|sheng-base|sheng-firmware|sheng-audio|sheng-devauth|sheng-mipps-auth|xiaomi-sheng-thp)-.*-(aarch64|any|noarch)-[0-9]+_sheng\.txz$'
+
+(( EUID == 0 )) || { echo 'sheng-update: run as root' >&2; exit 1; }
+
+# Base system: Slackware's own rolling tree. The kernel packages are on
+# /etc/slackpkg/blacklist, so slackpkg cannot clobber the Sheng kernel.
+if [[ -x /usr/sbin/slackpkg ]]; then
+    /usr/sbin/slackpkg update
+    /usr/sbin/slackpkg upgrade-all
+    /usr/sbin/slackpkg install-new
+fi
+
+# Device packages: latest release from GitHub.
+mkdir -p "$cache"
+mapfile -t assets < <(
+    curl -fsSL --retry 3 "$repo_api" |
+        jq -r '.assets[].browser_download_url | select(test("'"$target_packages"'"))'
+)
+if (( ${#assets[@]} == 0 )); then
+    echo 'sheng-update: no device packages in the latest release (only a base refresh was done).'
+    exit 0
+fi
+for url in "${assets[@]}"; do
+    file=$cache/${url##*/}
+    curl -fL --retry 3 -o "$file" "$url"
+    upgradepkg --install-new "$file"
+done
+
+echo 'sheng-update: done. Reboot into the new kernel, then run:'
+echo '  sheng-boot confirm'
+echo 'If the new kernel fails, pick the fallback entry in the U-Boot bootmenu,'
+echo 'then run: sheng-boot rollback'
+# Drop stale downloads, but keep the current kernel and vendor-binary
+# packages so a rollback never needs the network.
+for file in "$cache"/*.txz; do
+    [[ -e $file ]] || continue
+    base=${file##*/}
+    for url in "${assets[@]}"; do
+        [[ ${url##*/} == "$base" ]] && continue 2
+    done
+    case $base in
+        linux-sheng-*|sheng-firmware-*|sheng-devauth-*) ;;
+        *) rm -f -- "$file" ;;
+    esac
+done

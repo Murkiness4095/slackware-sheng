@@ -1,0 +1,15 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+
+#-----|----handy-ruler----------------------------------------------------|
+linux-sheng: linux-sheng (Linux kernel for Xiaomi Pad 6S Pro)
+linux-sheng:
+linux-sheng: Mainline-based SM8550 kernel (sheng branch) with the Sheng
+linux-sheng: device tree, panel and touch support. Ships Image, DTB and
+linux-sheng: stripped modules under /usr/lib/sheng-kernel; sheng-boot
+linux-sheng: stages each generation into /lib/modules and /boot/sheng with
+linux-sheng: an extlinux fallback entry.
+linux-sheng:
+linux-sheng: Upstream: https://github.com/ianchb/sm8550-mainline
+linux-sheng:
+linux-sheng:

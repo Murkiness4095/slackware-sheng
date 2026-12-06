@@ -1,0 +1,14 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+
+#-----|----handy-ruler----------------------------------------------------|
+sheng-mipps-auth: sheng-mipps-auth (MiPPS charger authentication for Sheng)
+sheng-mipps-auth:
+sheng-mipps-auth: Xiaomi MiPPS charger authentication service; required
+sheng-mipps-auth: for third-party USB-C chargers to charge at full rate
+sheng-mipps-auth: on the Pad 6S Pro. Started by
+sheng-mipps-auth: /etc/rc.d/rc.sheng-services under SysVinit.
+sheng-mipps-auth:
+sheng-mipps-auth: Upstream: https://github.com/ianchb/xiaomi-mipps-auth
+sheng-mipps-auth:
+sheng-mipps-auth:

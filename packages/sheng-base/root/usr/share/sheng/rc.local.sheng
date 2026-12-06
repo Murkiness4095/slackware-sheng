@@ -1,0 +1,21 @@
+# Sheng board bring-up under SysVinit. Appended to /etc/rc.d/rc.local.
+
+# Grow the root filesystem to the full partition on first boot.
+if [ ! -e /etc/sheng/rootfs-grown ]; then
+  partlabel=$(cat /etc/sheng/partlabel 2>/dev/null)
+  if [ -n "$partlabel" ] && resize2fs "/dev/disk/by-partlabel/$partlabel" 2>/dev/null; then
+    touch /etc/sheng/rootfs-grown
+  fi
+fi
+
+
+# Board services: touch, charger authentication, keyboard/fingerprint
+# QTEE listeners.
+if [ -x /etc/rc.d/rc.sheng-services ]; then
+  /etc/rc.d/rc.sheng-services start
+fi
+
+# Start sshd for first remote access over USB network or Wi-Fi.
+if [ -x /etc/rc.d/rc.sshd ]; then
+  /etc/rc.d/rc.sshd start
+fi

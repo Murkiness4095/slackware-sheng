@@ -1,0 +1,15 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+
+#-----|----handy-ruler----------------------------------------------------|
+sheng-firmware: sheng-firmware (device firmware for Xiaomi Pad 6S Pro)
+sheng-firmware:
+sheng-firmware: Vendor firmware blobs extracted from the stock Android
+sheng-firmware: build: modem, Wi-Fi/BT, ADSP/CDSP, sensors and display
+sheng-firmware: related blobs. Installed under /usr/lib/firmware/updates
+sheng-firmware: so upstream kernel-firmware packages stay authoritative
+sheng-firmware: for overlapping names.
+sheng-firmware:
+sheng-firmware: Upstream: https://github.com/ianchb/sheng-firmware
+sheng-firmware:
+sheng-firmware:

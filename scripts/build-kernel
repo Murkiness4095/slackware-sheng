@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# build-kernel OUTPUT_DIR
+#
+# Builds Image, the Sheng device tree and the in-tree modules for the
+# board kernel and drops them in a Slackware package payload layout.
+#
+# Native AArch64 hosts (Slackware, GitHub's ARM64 runners) build with the
+# host compiler. x86_64 hosts need a cross toolchain, for example:
+#   CROSS_COMPILE=aarch64-unknown-linux-gnu- scripts/build-kernel out
+set -euo pipefail
+project=$(cd "$(dirname "$0")/.." && pwd)
+source "$project/board/kernel-sources"
+source "$project/scripts/download"
+
+payload=$(realpath -m "${1:?usage: build-kernel OUTPUT_DIR}")
+mkdir -p "$payload"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+
+download "https://codeload.github.com/ianchb/sm8550-mainline/tar.gz/$kernel_commit" \
+    kernel.tar.gz "$kernel_sha"
+download "https://raw.githubusercontent.com/ianchb/debian-sheng/$config_commit/sm8550.config" \
+    kernel.config "$config_sha"
+tar -xf kernel.tar.gz
+cd "sm8550-mainline-$kernel_commit"
+
+if [[ -z ${CROSS_COMPILE-} && $(uname -m) != aarch64 ]]; then
+    for prefix in aarch64-unknown-linux-gnu- aarch64-linux-gnu-; do
+        if command -v "${prefix}gcc" >/dev/null; then
+            CROSS_COMPILE=$prefix
+            break
+        fi
+    done
+    if [[ -z ${CROSS_COMPILE-} ]]; then
+        printf 'build-kernel: no AArch64 toolchain found; set CROSS_COMPILE\n' >&2
+        exit 1
+    fi
+fi
+CROSS_COMPILE=${CROSS_COMPILE-}
+
+cp ../kernel.config .config
+scripts/config --set-str LOCALVERSION "-sheng.$kernel_revision" --disable LOCALVERSION_AUTO \
+    --enable GPIO_SHARED_PROXY --enable TYPEC_MUX_PS5169 \
+    --enable FW_LOADER_COMPRESS --enable FW_LOADER_COMPRESS_ZSTD \
+    --enable DEBUG_INFO_NONE --disable DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT
+make ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" LOCALVERSION= olddefconfig
+for option in GPIO_SHARED_PROXY TYPEC_MUX_PS5169 SCSI_UFS_QCOM EXT4_FS BLK_DEV_INITRD RD_ZSTD; do
+    grep -qx "CONFIG_$option=y" .config || {
+        printf 'build-kernel: CONFIG_%s was dropped from the config\n' "$option" >&2
+        exit 1
+    }
+done
+
+make -j"$(nproc)" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" LOCALVERSION= \
+    Image modules qcom/sm8550-xiaomi-sheng.dtb
+release=$(make -s ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" LOCALVERSION= kernelrelease)
+if [[ $release != "$kernel_version-sheng.$kernel_revision" ]]; then
+    printf 'build-kernel: unexpected release %s\n' "$release" >&2
+    exit 1
+fi
+
+install -Dm644 arch/arm64/boot/Image "$payload/Image"
+install -Dm644 arch/arm64/boot/dts/qcom/sm8550-xiaomi-sheng.dtb "$payload/sheng.dtb"
+printf '%s\n' "$release" > "$payload/release"
+make ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" LOCALVERSION= \
+    INSTALL_MOD_PATH="$work/modules" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install
+rm -f "$work/modules/lib/modules/$release"/{build,source}
+cp -a "$work/modules/lib/modules/$release" "$payload/modules"

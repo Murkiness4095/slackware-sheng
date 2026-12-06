@@ -1,0 +1,14 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+
+#-----|----handy-ruler----------------------------------------------------|
+sheng-devauth: sheng-devauth (keyboard and QTEE services for Sheng)
+sheng-devauth:
+sheng-devauth: Xiaomi Pad 6S Pro keyboard authentication daemon and the
+sheng-devauth: QTEE supplicant plus fingerprint listeners (vendored
+sheng-devauth: prebuilt blobs). Started by
+sheng-devauth: /etc/rc.d/rc.sheng-services under SysVinit.
+sheng-devauth:
+sheng-devauth: Upstream: https://github.com/ianchb/sheng_devauth
+sheng-devauth:
+sheng-devauth:

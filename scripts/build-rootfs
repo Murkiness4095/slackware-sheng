@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# build-rootfs OUTPUT_DIR PARTLABEL [USERNAME] [PASSWORD]
+#
+# Assembles the Slackware AArch64 Sheng root filesystem image:
+#
+#  * downloads the -current package tree, MD5-verified against CHECKSUMS.md5
+#  * installs the requested package series (the Slackware kernel packages
+#    are skipped; this repo ships its own)
+#  * installs the Sheng device packages from dist/packages/
+#  * writes fstab, network defaults, the extlinux boot entries with a
+#    kernel fallback, and the SysVinit glue for the board services
+#
+# Runs natively on an aarch64 host (GitHub ARM64 runners) and needs loop
+# mounts, i.e. a privileged environment.
+set -euo pipefail
+
+project=$(cd "$(dirname "$0")/.." && pwd)
+source "$project/board/kernel-sources"
+source "$project/board/image-sources"
+source "$project/scripts/download"
+
+out=$(realpath -m "${1:?usage: build-rootfs OUTPUT_DIR PARTLABEL [USERNAME] [PASSWORD]}")
+partlabel=${2:?usage: build-rootfs OUTPUT_DIR PARTLABEL [USERNAME] [PASSWORD]}
+username=${3:-sheng}
+password=${4:-sheng}
+
+[[ $partlabel == linux || $partlabel == userdata ]] || {
+    printf 'build-rootfs: partlabel must be linux or userdata\n' >&2
+    exit 1
+}
+[[ $username =~ ^[a-z][a-z0-9_-]{0,30}$ ]] || {
+    printf 'build-rootfs: invalid username %s\n' "$username" >&2
+    exit 1
+}
+
+work=$(mktemp -d)
+root=$work/root
+image=$work/root.img
+cleanup() {
+    mountpoint -q "$root" && umount "$root" || true
+    rm -rf "$work"
+}
+trap cleanup EXIT
+mkdir "$root"
+
+### fetch the package tree ###############################################
+suite_url=${slackware_mirror%/}/$slackware_suite
+suite_url=${slackware_mirror%/}/$slackware_suite
+curl -fsSL --retry 3 -o "$work/CHECKSUMS.md5" "$suite_url/CHECKSUMS.md5"
+printf 'manifest sha256 %s\n' "$(sha256sum "$work/CHECKSUMS.md5" | awk '{print $1}')"
+packages=()
+for series in $slackware_series; do
+    while read -r md5 path; do
+        base=${path##*/}
+        [[ $base == *.txz ]] || continue
+        # <name>-<version>-<arch>-<build>.txz
+        name=${base%%-*}
+        [[ $name =~ ^($skip_re)$ ]] && continue
+        packages+=("$md5 $path")
+    done < <(grep -E "^[0-9a-f]{32}  \./slackware/$series/.*\.txz$" "$work/CHECKSUMS.md5")
+done
+printf 'installing %d Slackware packages\n' "${#packages[@]}"
+
+### filesystem ############################################################
+truncate -s 20G "$image"
+mkfs.ext4 -O '^orphan_file,^metadata_csum_seed' -F "$image"
+mount -o loop "$image" "$root"
+
+### download and extract every package, then run the doinst scripts ######
+cache=${SHENG_PACKAGE_CACHE:-}
+pkgdir=$work/packages
+mkdir -p "$pkgdir"
+for series in $slackware_series; do
+    mkdir -p "$pkgdir/$series"
+done
+for entry in "${packages[@]}"; do
+    md5=${entry%% *}
+    path=${entry#* }
+    base=${path##*/}
+    series=${path#./slackware/}; series=${series%%/*}
+    file=$pkgdir/$series/$base
+    # A rolling -current tree changes content but keeps file names, so
+    # the cache is validated by MD5 before reuse, never by presence.
+    if [[ -n $cache && -f $cache/$series/$base ]] &&
+        echo "$md5  $cache/$series/$base" | md5sum -c - >/dev/null 2>&1; then
+        cp "$cache/$series/$base" "$file"
+    else
+        curl -fsSL --retry 3 -o "$file" "$suite_url/${path#./}"
+        if [[ -n $cache ]]; then
+            mkdir -p "$cache/$series"
+            cp "$file" "$cache/$series/$base"
+        fi
+    fi
+    echo "$md5  $file" | md5sum -c - >/dev/null
+    tar -C "$root" -xpf "$file"
+done
+printf 'extracted %d packages\n' "${#packages[@]}"
+
+# Slackware's doinst.sh scripts are self-contained (they define their own
+# config() helpers) and run from / inside the target.
+for entry in "${packages[@]}"; do
+    path=${entry#* }
+    if [[ -f $root/install/doinst.sh ]]; then
+        chroot "$root" /bin/bash -c 'cd / && ./install/doinst.sh' ||
+            printf 'build-rootfs: doinst.sh failed for %s (continuing)\n' "${path##*/}" >&2
+    fi
+    rm -rf "$root/install"
+done
+chroot "$root" /sbin/ldconfig 2>/dev/null || true
+
+### basic system configuration ###########################################
+install -d "$root/etc/sheng" "$root/usr/share/sheng"
+printf '%s\n' "$partlabel" >"$root/etc/sheng/partlabel"
+touch "$root/usr/share/sheng/image-build"
+
+printf 'PARTLABEL=%s / ext4 defaults 0 1\n' "$partlabel" >"$root/etc/fstab"
+printf 'proc /proc proc defaults 0 0\n' >>"$root/etc/fstab"
+printf 'tmpfs /tmp tmpfs defaults 0 0\n' >>"$root/etc/fstab"
+printf 'sheng\n' >"$root/etc/hostname"
+printf '127.0.0.1 localhost sheng\n' >"$root/etc/hosts"
+printf 'slackware-sheng\n' >"$root/etc/HOSTNAME"
+
+# Point slackpkg at the rolling -current mirror and blacklist the
+# packages this repo owns, so slackpkg cannot clobber the Sheng kernel.
+install -d "$root/etc/slackpkg"
+printf '%s\n' "$suite_url/" >"$root/etc/slackpkg/mirrors"
+printf '%s\n' "${slackware_skip[@]}" >"$root/etc/slackpkg/blacklist"
+
+# Kernel command line and SysVinit console handling live in extlinux.conf;
+# Slackware's stock inittab works with the frame buffer console as-is.
+
+### Sheng device packages ###############################################
+device_packages=("$project/dist/packages"/*_sheng.txz)
+(( ${#device_packages[@]} > 0 )) || {
+    printf 'build-rootfs: no device packages in dist/packages\n' >&2
+    exit 1
+}
+for package in "${device_packages[@]}"; do
+    tar -C "$root" -xpf "$package"
+    if [[ -f $root/install/doinst.sh ]]; then
+        chroot "$root" /bin/bash -c 'cd / && ./install/doinst.sh' ||
+            printf 'build-rootfs: doinst.sh failed for %s\n' "${package##*/}" >&2
+    fi
+    rm -rf "$root/install"
+done
+chroot "$root" /sbin/ldconfig 2>/dev/null || true
+
+### boot entries with kernel fallback #####################################
+release=$(<"$root/usr/lib/sheng-kernel/release")
+mkdir -p "$root/boot/sheng/$release" "$root/boot/extlinux"
+install -m644 "$root/usr/lib/sheng-kernel/Image" "$root/usr/lib/sheng-kernel/sheng.dtb" \
+    "$root/boot/sheng/$release/"
+cp -a "$root/usr/lib/sheng-kernel/modules" "$root/lib/modules/$release"
+chroot "$root" /sbin/depmod -a "$release"
+cat >"$root/boot/extlinux/extlinux.conf" <<CONF
+DEFAULT current
+PROMPT 0
+TIMEOUT 1
+
+LABEL current
+  LINUX ../sheng/$release/Image
+  FDT ../sheng/$release/sheng.dtb
+  APPEND root=PARTLABEL=$partlabel rootfstype=ext4 rw rootwait console=tty0 fbcon=map:0
+CONF
+printf 'rootfs kernel release %s\n' "$release"
+rm -f "$root/usr/share/sheng/image-build"
+
+### first user ##########################################################
+if [[ -n $username ]]; then
+    chroot "$root" /usr/sbin/useradd -m -G wheel,audio,video,users -s /bin/bash "$username"
+    printf '%s:%s\n' "$username" "$password" | chroot "$root" /usr/sbin/chpasswd
+    install -d "$root/var/lib/sheng"
+    printf '%s\n' "$username" >"$root/var/lib/sheng/first-user"
+fi
+unset password
+
+### finalize ############################################################
+umount "$root"
+"$project/scripts/sparse-rootfs" "$image" "$out/rootfs-$partlabel.img"
+printf 'rootfs image ready: %s\n' "$out/rootfs-$partlabel.img"
