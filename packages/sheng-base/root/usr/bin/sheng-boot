@@ -145,6 +145,24 @@ if [[ $action == install && ! -e $generations/$release ]]; then
   chmod 755 "$stage"
   mv -T "$stage" "$generations/$release"
 fi
+if [[ $action == install && ! -s $generations/$release/initramfs.img ]]; then
+  [[ -s $modules/$release/modules.dep ]] || die "missing modules for $release"
+  stage=$(mktemp -d "$generations/.stage.XXXXXXXX")
+  firmware=/usr/lib/firmware/updates
+  early=(nanosic/MCU_Upgrade.bin qcom/a740_sqe.fw qcom/gmu_gen70200.bin
+         qcom/sm8550/sheng/{a740_zap,adsp,adsp_dtb,cdsp,cdsp_dtb}.mbn)
+  files=()
+  for file in "${early[@]}"; do
+    [[ -s $firmware/$file ]] || die "missing early firmware: $file"
+    files+=("$firmware/$file")
+  done
+  dracut --force --no-hostonly --no-hostonly-cmdline --omit 'systemd systemd-pcrextend systemd-pcrphase' \
+    --install "${files[*]}" --kver "$release" "$stage/initramfs.img"
+  [[ -s $stage/initramfs.img ]] || die "empty initramfs for $release"
+  mv -fT "$stage/initramfs.img" "$generations/$release/initramfs.img"
+  rmdir "$stage"
+  stage=
+fi
 if [[ $action == install || $default == current ]]; then
   check_release "$release"
 fi
@@ -154,7 +172,10 @@ entry() {
   printf '\nLABEL %s\n' "$label"
   printf '  LINUX ../sheng/%s/Image\n' "$version"
   printf '  FDT ../sheng/%s/sheng.dtb\n' "$version"
-  printf '  APPEND root=PARTLABEL=%s rootfstype=ext4 rw rootwait console=tty0 fbcon=map:0' "$partlabel"
+  if [[ -s $generations/$version/initramfs.img ]]; then
+    printf '  INITRD ../sheng/%s/initramfs.img\n' "$version"
+  fi
+  printf '  APPEND root=PARTLABEL=%s rootfstype=ext4 rw rootwait console=tty0 fbcon=map:0 video=DSI-1:3048x2032@120 firmware_class.path=/usr/lib/firmware/updates' "$partlabel"
   if [[ $label == current && -f /etc/sheng/quiet-boot ]]; then
     printf ' quiet'
   fi

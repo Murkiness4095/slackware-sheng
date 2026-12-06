@@ -6,7 +6,7 @@
 
 | 功能 | 实现 | 验收方式 |
 | --- | --- | --- |
-| 启动与根分区 | U-Boot、extlinux、板级内核，首次启动扩容 | `uname -r`、`findmnt /`、`df -h /` |
+| 启动与根分区 | U-Boot、extlinux、板级内核、dracut 固件 initramfs，首次启动扩容 | `uname -r`、`findmnt /`、`df -h /` |
 | 触摸、笔输入 | libssc、xiaomi-sheng-thp | 多指操作、笔压及坐标 |
 | 笔状态 | xiaomi-pen-status（图形镜像） | 配对、连接和电量 |
 | 传感器 | FastRPC、SSC、iio-sensor-proxy | `monitor-sensor`、旋转和环境光 |
@@ -17,6 +17,7 @@
 | 快充 | Xiaomi MiPPS 认证 | 连接兼容充电器，检查协商结果 |
 | 关机充电 | xiaomi-charger-mode；依赖启动链传递 charger 模式 | 关机插电、显示、电源键、拔线 |
 | A/B 槽 | qbootctl 工具 | 只读检查槽位状态 |
+| USB 维护控制台 | SysVinit 管理 CDC ACM 串口登录 | 主机端连接 `/dev/ttyACM*`，普通账号登录 |
 
 ## 服务与诊断
 
@@ -25,6 +26,8 @@
 日志包括 `/var/log/sheng-thp.log`、`/var/log/sheng-qtee.log`、`/var/log/sheng-devauth.log` 及 `/var/log/sheng-sensorspd.log`、`/var/log/sheng-sensor-proxy.log`。具体依赖和运行路径见 [DEPENDENCIES](../packages/sheng-hardware/DEPENDENCIES)。
 
 键盘折叠禁用需手动创建 `/etc/sheng/enable-keyboard-fold-disable`；移除文件并重启硬件服务可恢复默认行为。指纹目前不自动修改 PAM 登录策略。
+
+启动项包含 `video=DSI-1:3048x2032@120`，并在 initramfs 中携带键盘、GPU 和 DSP 所需早期固件。USB 控制台使用 115200 波特率，不绕过系统登录认证。
 
 ## 尚需验收
 

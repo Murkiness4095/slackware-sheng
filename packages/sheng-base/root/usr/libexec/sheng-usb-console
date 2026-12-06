@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+configfs=/sys/kernel/config
+if ! mountpoint -q "$configfs"; then
+    mount -t configfs configfs "$configfs"
+fi
+set -- /sys/class/udc/*
+while [ ! -e "$1" ]; do
+    sleep 2
+    set -- /sys/class/udc/*
+done
+controller=${1##*/}
+gadget=$configfs/usb_gadget/sheng-console
+mkdir -p "$gadget"
+cd "$gadget"
+if [ -z "$(cat UDC)" ]; then
+    printf '0x0525\n' > idVendor
+    printf '0xa4a7\n' > idProduct
+    mkdir -p strings/0x409 configs/c.1 functions/acm.usb0
+    printf 'Slackware Sheng USB Console\n' > strings/0x409/product
+    if [ ! -L configs/c.1/acm.usb0 ]; then
+        ln -s functions/acm.usb0 configs/c.1/acm.usb0
+    fi
+    printf '%s\n' "$controller" > UDC
+fi
+port=$(cat functions/acm.usb0/port_num)
+while [ ! -c "/dev/ttyGS$port" ]; do sleep 1; done
+exec /sbin/agetty -L "ttyGS$port" 115200 vt100

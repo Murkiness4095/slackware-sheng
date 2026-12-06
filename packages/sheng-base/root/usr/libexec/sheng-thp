@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+modprobe uinput
+while [ ! -e /proc/nvt_thp_stream ] || [ ! -e /proc/nvt_thp_stylus ]; do
+    sleep 1
+done
+install -d -m755 /run/xiaomi-sheng-thp
+exec /usr/lib/sheng/xiaomi-sheng-thp

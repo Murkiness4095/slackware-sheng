@@ -89,7 +89,7 @@ The latter supervises foreground programs, saves PIDs in
     Before NetworkManager, mounts persist read-only with noload, nosuid,
     nodev, noexec; loads ath12k_wifi7 only if the factory WLAN MAC can be
     read. The blacklist prevents automatic module loading before the mount.
-    Firmware link: /usr/lib/firmware/ath12k/WCN7850/hw2.0/wlan_mac.bin ->
+    Firmware link: /usr/lib/firmware/updates/ath12k/WCN7850/hw2.0/wlan_mac.bin ->
     /mnt/sheng-persist/kiwi_v2/wlan_mac.bin. A missing persist partition or
     MAC is an explicit failure, not a fabricated address. Existing board
     firmware is required. The parent owns normal network configuration.

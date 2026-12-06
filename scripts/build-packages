@@ -209,7 +209,7 @@ for name in sheng-base sheng-audio; do
     cp -a "$project/packages/$name/root" "$root"
     case $name in
         sheng-base)
-            version=1.0
+            version=1.1
             arch=aarch64
             # sheng-reboot's RESTART2 helper ships as a compiled binary.
             cp "$project/packages/sheng-base/src/sheng-restart2.c" "$buildroot/build/sheng-restart2.c"

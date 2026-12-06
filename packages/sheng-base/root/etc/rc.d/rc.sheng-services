@@ -35,7 +35,7 @@ start() {
   if [ -x "$thp" ]; then
     install -d -m755 /run/xiaomi-sheng-thp
     if [ ! -s /run/sheng-thp-watch.pid ] || ! kill -0 "$(cat /run/sheng-thp-watch.pid)" 2>/dev/null; then
-      /usr/libexec/sheng-hardware-watch "$thp" >>/var/log/sheng-thp.log 2>&1 &
+      /usr/libexec/sheng-hardware-watch /usr/libexec/sheng-thp >>/var/log/sheng-thp.log 2>&1 &
       echo "$!" > /run/sheng-thp-watch.pid
     fi
   fi

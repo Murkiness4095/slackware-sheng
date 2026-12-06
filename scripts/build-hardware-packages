@@ -120,10 +120,10 @@ printf '%s\n' "$ldd_output"
 install -Dm644 "$work/fingerprint/packaging/debian/copyright" "$stage/usr/doc/sheng-hardware/fingerprint-copyright"
 install -Dm644 "$work/fingerprint/README.md" "$stage/usr/doc/sheng-hardware/fingerprint-README"
 
-install -d "$stage/usr/lib/firmware/ath12k/WCN7850/hw2.0"
-ln -s /mnt/sheng-persist/kiwi_v2/wlan_mac.bin "$stage/usr/lib/firmware/ath12k/WCN7850/hw2.0/wlan_mac.bin"
+install -d "$stage/usr/lib/firmware/updates/ath12k/WCN7850/hw2.0"
+ln -s /mnt/sheng-persist/kiwi_v2/wlan_mac.bin "$stage/usr/lib/firmware/updates/ath12k/WCN7850/hw2.0/wlan_mac.bin"
 install -Dm644 "$assets/DEPENDENCIES" "$stage/usr/doc/sheng-hardware/DEPENDENCIES"
-pack sheng-hardware 1.0 "$stage" 'Sheng sensors, keyboard, charging, fingerprint and WLAN'
+pack sheng-hardware 1.1 "$stage" 'Sheng sensors, keyboard, charging, fingerprint and WLAN'
 
 # Qt6 pen UI is packaged separately so a tty image does not need to run it.
 unpack pen "$pen_url" "$pen_sha"

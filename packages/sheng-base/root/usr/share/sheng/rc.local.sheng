@@ -20,10 +20,9 @@ if [ ! -e /etc/sheng/rootfs-grown ]; then
   )
 fi
 
-if [ -x /etc/rc.d/rc.sheng-services ]; then
-  /etc/rc.d/rc.sheng-services start
-fi
-
 if [ -x /etc/rc.d/rc.sheng-hardware ]; then
   /etc/rc.d/rc.sheng-hardware start
+fi
+if [ -x /etc/rc.d/rc.sheng-services ]; then
+  /etc/rc.d/rc.sheng-services start
 fi

@@ -1,7 +1,7 @@
 # Sheng board shutdown
-if [ -x /etc/rc.d/rc.sheng-hardware ]; then
-  /etc/rc.d/rc.sheng-hardware stop
-fi
 if [ -x /etc/rc.d/rc.sheng-services ]; then
   /etc/rc.d/rc.sheng-services stop
+fi
+if [ -x /etc/rc.d/rc.sheng-hardware ]; then
+  /etc/rc.d/rc.sheng-hardware stop
 fi
