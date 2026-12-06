@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build-rootfs OUTPUT_DIR PARTLABEL [USERNAME] [PASSWORD]
+# build-rootfs OUTPUT_DIR PARTLABEL [USERNAME] [PASSWORD] [PROFILE]
 #
 # Assembles the Slackware AArch64 Sheng root filesystem image:
 #
@@ -19,13 +19,17 @@ source "$project/board/kernel-sources"
 source "$project/board/image-sources"
 source "$project/scripts/download"
 
-out=$(realpath -m "${1:?usage: build-rootfs OUTPUT_DIR PARTLABEL [USERNAME] [PASSWORD]}")
-partlabel=${2:?usage: build-rootfs OUTPUT_DIR PARTLABEL [USERNAME] [PASSWORD]}
+out=$(realpath -m "${1:?usage: build-rootfs OUTPUT_DIR PARTLABEL [USERNAME] [PASSWORD] [PROFILE]}")
+partlabel=${2:?usage: build-rootfs OUTPUT_DIR PARTLABEL [USERNAME] [PASSWORD] [PROFILE]}
 username=${3:-sheng}
 password=${4:-sheng}
+profile=${5:-tty}
 
 [[ $partlabel == linux || $partlabel == userdata ]] || {
     printf 'build-rootfs: partlabel must be linux or userdata\n' >&2
+}
+[[ $profile == tty ]] || {
+    printf 'build-rootfs: desktop profile "%s" is registered but not implemented yet\n' "$profile" >&2
     exit 1
 }
 [[ $username =~ ^[a-z][a-z0-9_-]{0,30}$ ]] || {
