@@ -38,6 +38,12 @@ if [[ -z ${CROSS_COMPILE-} && $(uname -m) != aarch64 ]]; then
     fi
 fi
 CROSS_COMPILE=${CROSS_COMPILE-}
+# Route the compiler through ccache when it is available and CCACHE_DIR
+# is set (GitHub Actions); the kernel build is the expensive part of CI.
+compiler=()
+if [[ -n ${CCACHE_DIR-} ]] && command -v ccache >/dev/null; then
+    compiler=("CC=ccache ${CROSS_COMPILE}gcc" "HOSTCC=ccache gcc")
+fi
 
 cp ../kernel.config .config
 scripts/config --set-str LOCALVERSION "-sheng.$kernel_revision" --disable LOCALVERSION_AUTO \
@@ -53,7 +59,7 @@ for option in GPIO_SHARED_PROXY TYPEC_MUX_PS5169 SCSI_UFS_QCOM EXT4_FS BLK_DEV_I
 done
 
 make -j"$(nproc)" ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" LOCALVERSION= \
-    Image modules qcom/sm8550-xiaomi-sheng.dtb
+    "${compiler[@]}" Image modules qcom/sm8550-xiaomi-sheng.dtb
 release=$(make -s ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" LOCALVERSION= kernelrelease)
 if [[ $release != "$kernel_version-sheng.$kernel_revision" ]]; then
     printf 'build-kernel: unexpected release %s\n' "$release" >&2
