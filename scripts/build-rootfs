@@ -176,6 +176,7 @@ lang_mirrors() {
             ;;
     esac
 }
+cat >"$root/etc/slackpkg/slackpkgplus.conf" <<EOF
 SLACKPKGPLUS=on
 REPOPLUS=( sheng$(lang_sources) )
 PKGS_PRIORITY=( sheng$(lang_priority) )
