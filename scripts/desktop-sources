@@ -1,0 +1,25 @@
+# Graphical stack inputs: projects the Slackware AArch64 tree does not
+# carry, pinned upstream. Everything the tree does carry (fcitx5, Plasma,
+# wlroots, wayland, mesa, firefox) is consumed at the tree's version.
+#
+# NAME REF ARCHIVE_SHA256 VERSION
+noctalia v5.6.0 c2f0fcc30bae289ecc39ab495ae68120c5882902371cde14f4f08b8bf14210a1 5.6.0
+noctalia-greeter v1.7.2 bec4e3bc62448ec46f39daf324245e4df9bcc4e4f1ae4b503d13d840bf99747b 1.7.2
+umbriel f38b0ea2f2f458cec8b98aed1a9c060f81c2b516 c6db931a0a0e2924ae9129b2f9e345dd995aabd2aaa73f808973c2d6f1750ffa 0.1.0
+niri v26.04 134c602d8e0d53413a52d6cd58f9ce7e79a07d03288ee0a51ba1abd5db1b1ad9 26.04
+niri-vendored v26.04 407c525cd78710e72455c48741756857ca47dc32910a42f82cd40992a34beed6 26.04
+kitty v0.51.1 034b3d312eb7e25cec304c9c4b1d1c871ad2c8373ae37b635c7938df17843c28 0.51.1
+fuzzel 1.14.1 a3af48d00d5cb7cb5526ab86bd632c62dbea5901693fdd746a2e7bb5bd64cf04 1.14.1
+fcft 3.3.2 8dffe750027618e01dd4e6bc9aa9c889033c7abe4a661e9294192b58b4556264 3.3.2
+tllist 1.0.5 b0f32c9b2c2015c8d8dd068fd4e8b586aa91ca1670badc274ec962559ee0aadd 1.0.5
+tomlplusplus v3.5.1 4821c769370a6489b6a37814f16f3769eee0f2e733a5c129d5d99e2515a95c2b 3.5.1
+librime 1.18.0 5768b3ac14b9b033891771d48d78fdb399860672cb864a937c5a1050068ab72c 1.18.0
+fcitx5-rime 5.1.17 79ba2e606e0d2ef5ed4f39c73d39631df68b6e7b7be4bcfe4b40c3be96f37a4c 5.1.17
+rime-data brise-0.38 b062b5ced7dd39a19475e13eb0a40f29e5c51e5846fd5770fedb37395ecdec7a 0.38
+opencc ver.1.4.2 8e5f5cf7fe195bd9b9be851adc9738c1ef7dc5c24441dd5878a56db4087a9a70 1.4.2
+leveldb 1.23 9a37f8a6174f09bd622bc723b55881dc541cd50747cbd08831c2a82d620f6d76 1.23
+sdbus-cpp v2.4.0 83aa631f6a51646ef3e7b12bb0d2705ae2059ae96c593d493621f27da46338ec 2.4.0
+md4c v0.6.0 4d151298125a81da3b2efa2e0eed8bdb7a9318569804e4fa4d7a2375ab83ef70 0.6.0
+
+# niri embeds its source commit in the binary version string.
+niri_build_commit=8ed0da4
