@@ -200,7 +200,6 @@ jobs:
         with:
           name: sheng-packages
           overwrite: true
-          compression-level: 0
           retention-days: 7
           path: |
             dist/packages/*.txz
@@ -347,7 +346,6 @@ jobs:
         with:
           name: sheng-desktop-packages
           overwrite: true
-          compression-level: 0
           retention-days: 7
           path: |
             dist/packages-desktop/*.txz
