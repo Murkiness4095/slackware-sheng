@@ -36,6 +36,10 @@ lngn_packages=(
 
 # Built in a Slackware -current chroot because neither the tree nor the
 # third-party repositories carry them.
+
+greetd_ref=0.10.0
+greetd_sha=d6151a8683f386c53a010b6dfe37cf4c842bc03313bed7a917be96309372d1df
+greetd_version=0.10.0
 kitty_ref=v0.51.1
 kitty_sha=034b3d312eb7e25cec304c9c4b1d1c871ad2c8373ae37b635c7938df17843c28
 kitty_version=0.51.1

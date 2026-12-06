@@ -27,6 +27,7 @@ profile=${5:-tty}
 
 [[ $partlabel == linux || $partlabel == userdata ]] || {
     printf 'build-rootfs: partlabel must be linux or userdata\n' >&2
+    exit 1
 }
 [[ $profile == tty ]] || {
     printf 'build-rootfs: desktop profile "%s" is registered but not implemented yet\n' "$profile" >&2

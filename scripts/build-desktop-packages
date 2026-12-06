@@ -89,7 +89,7 @@ declare -A description=(
     [kitty]='kitty (fast, feature-rich, GPU based terminal emulator)'
     [librime]='librime (Rime input method engine)'
     [fcitx5-rime]='fcitx5-rime (Rime support for Fcitx 5)'
-    [rime-data]='rime-data (Rime input schemas from the plum garden)'
+    [greetd]='greetd (minimal login manager for Wayland)'
     [opencc]='opencc (convert between Traditional and Simplified Chinese)'
     [leveldb]='leveldb (fast key-value storage library)'
     [yaml-cpp]='yaml-cpp (YAML parser and emitter for C++)'
@@ -151,7 +151,31 @@ mkdir -p "$stage"
 fetch_source opencc 'https://github.com/BYVoid/OpenCC/archive/refs/tags/$REF.tar.gz' \
     "$opencc_ref" "$opencc_sha"
 cmake_build opencc -DBUILD_SHARED_LIBS=ON
-stage_package opencc "$opencc_version" aarch64
+
+### greetd #################################################################
+stage=$work/stage-greetd
+mkdir -p "$stage/usr/bin"
+fetch_source greetd 'https://git.sr.ht/~kennylevinsen/greetd/archive/$REF.tar.gz' \
+    "$greetd_ref" "$greetd_sha"
+chroot "$root" /bin/bash -c "cd /build/greetd && cargo build --release --locked"
+for binary in greetd greetctl agreety; do
+    [[ -f $root/build/greetd/target/release/$binary ]] || continue
+    install -m755 "$root/build/greetd/target/release/$binary" "$stage/usr/bin/"
+done
+install -Dm644 "$root/build/greetd/config.toml" "$stage/etc/greetd/config.toml.new"
+rm -rf "$root/build/greetd"
+mkdir -p "$stage/install"
+cat >"$stage/install/doinst.sh" <<'EOF'
+config() {
+    NEW="$1"
+    OLD="$(dirname "$NEW")/$(basename "$NEW" .new)"
+    if [ ! -r "$OLD" ]; then
+        mv "$NEW" "$OLD"
+    fi
+}
+config etc/greetd/config.toml.new
+EOF
+stage_package greetd "$greetd_version" aarch64
 
 ### leveldb ################################################################
 stage=$work/stage-leveldb
