@@ -175,13 +175,15 @@ for name in sheng-base sheng-audio; do
     case $name in
         sheng-base)
             version=1.0
+            arch=aarch64
             # sheng-reboot's RESTART2 helper ships as a compiled binary.
+            install -d "$root/usr/libexec"
             cc -O2 -Wall -o "$root/usr/libexec/sheng-restart2" \
                 "$project/packages/sheng-base/src/sheng-restart2.c"
             ;;
-        sheng-audio) version=1.0 ;;
+        sheng-audio) version=1.0; arch=any ;;
     esac
-    pack "$root" "$name" "$version" any sheng
+    pack "$root" "$name" "$version" "$arch" sheng
 done
 
 ### manifest ##################################################################
