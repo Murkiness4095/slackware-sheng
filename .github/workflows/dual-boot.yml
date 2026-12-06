@@ -1,4 +1,4 @@
-name: Slackware Sheng · Dual boot
+name: Build Slackware Sheng (dual boot)
 
 on:
   push:

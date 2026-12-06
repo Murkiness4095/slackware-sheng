@@ -1,4 +1,4 @@
-name: Build Slackware Sheng image
+name: Build Slackware Sheng image (reusable)
 
 on:
   workflow_call:
