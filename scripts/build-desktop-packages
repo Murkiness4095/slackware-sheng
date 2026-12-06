@@ -73,17 +73,18 @@ for entry in "${packages[@]}"; do
     tar -C "$root" -xpf "$file"
 done
 
-# Slackware's doinst scripts are self-contained (they define their own
-# config() helpers) and run from / inside the target — but only after
-# every package is extracted: chrooting earlier fails on packages whose
-# ELF interpreter has not landed yet.
+# Slackware's doinst scripts are written for host-side execution at the
+# target root: relative paths, and they create the final layout
+# (/bin/bash from bin/bash5.new, the ELF loader from lib64/incoming) —
+# none of which exists yet, so they cannot run a target bash. This is
+# how Slackware's own installpkg runs them.
+install -d "$root/run/lock/pkgtools"
 for entry in "${packages[@]}"; do
     path=${entry#* }
     file=$pkgdir/${path#./slackware/}
     if [[ -f $root/install/doinst.sh ]]; then
-        mkdir -p "$root/var/lock"
-        PATH="$root/usr/sbin:$root/usr/bin:$root/sbin:$root/bin:$PATH" \
-            bash -c 'cd "$0" && exec 9>>var/lock/.pkgtools.lock && PATH="$PWD/usr/sbin:$PWD/usr/bin:$PWD/sbin:$PWD/bin:$PATH" bash ./install/doinst.sh' "$root" || true
+        (cd "$root" && /bin/bash ./install/doinst.sh) ||
+            printf 'build-desktop-packages: doinst.sh failed for %s (continuing)\n' "${path##*/}" >&2
     fi
     rm -rf "$root/install"
 done
