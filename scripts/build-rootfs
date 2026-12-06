@@ -108,11 +108,14 @@ done
 printf 'extracted %d packages\n' "${#packages[@]}"
 
 # Slackware's doinst.sh scripts are self-contained (they define their own
-# config() helpers) and run from / inside the target.
+# config() helpers) and use paths relative to the root, so they run with
+# the host shell and the target as cwd: chrooting would need bash before
+# the bash package's own doinst.sh has installed it.
 for entry in "${packages[@]}"; do
     path=${entry#* }
     if [[ -f $root/install/doinst.sh ]]; then
-        chroot "$root" /bin/bash -c 'cd / && ./install/doinst.sh' ||
+        PATH="$root/usr/sbin:$root/usr/bin:$root/sbin:$root/bin:$PATH" \
+            bash -c 'cd "$0" && PATH="$PWD/usr/sbin:$PWD/usr/bin:$PWD/sbin:$PWD/bin:$PATH" bash ./install/doinst.sh' "$root" ||
             printf 'build-rootfs: doinst.sh failed for %s (continuing)\n' "${path##*/}" >&2
     fi
     rm -rf "$root/install"
@@ -213,7 +216,8 @@ install_local_packages() {
     for package in "$@"; do
         tar -C "$root" -xpf "$package"
         if [[ -f $root/install/doinst.sh ]]; then
-            chroot "$root" /bin/bash -c 'cd / && ./install/doinst.sh' ||
+            PATH="$root/usr/sbin:$root/usr/bin:$root/sbin:$root/bin:$PATH" \
+            bash -c 'cd "$0" && PATH="$PWD/usr/sbin:$PWD/usr/bin:$PWD/sbin:$PWD/bin:$PATH" bash ./install/doinst.sh' "$root" ||
                 printf 'build-rootfs: doinst.sh failed for %s\n' "${package##*/}" >&2
         fi
         rm -rf "$root/install"

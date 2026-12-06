@@ -81,7 +81,8 @@ for entry in "${packages[@]}"; do
     path=${entry#* }
     file=$pkgdir/${path#./slackware/}
     if [[ -f $root/install/doinst.sh ]]; then
-        chroot "$root" /bin/bash -c 'cd / && ./install/doinst.sh' || true
+        PATH="$root/usr/sbin:$root/usr/bin:$root/sbin:$root/bin:$PATH" \
+            bash -c 'cd "$0" && PATH="$PWD/usr/sbin:$PWD/usr/bin:$PWD/sbin:$PWD/bin:$PATH" bash ./install/doinst.sh' "$root" || true
     fi
     rm -rf "$root/install"
 done

@@ -91,13 +91,13 @@ libssc_root=$work/libssc
     tar -xf libssc.tar.gz
     meson setup build libssc -Dprefix=/usr -Dbuildtype=release
     meson compile -C build
+    DESTDIR="$libssc_root" meson install -C build
     # The THP service hardcodes -I/usr/include/libssc and -lssc, so the
     # library must exist in the build host prefix too, not only in the
-    # package payload.
+    # package payload. Root install last: it owns meson-logs.
     if sudo -n true 2>/dev/null; then
         sudo meson install -C build
     fi
-    DESTDIR="$libssc_root" meson install -C build
 )
 pack "$libssc_root" libssc "$libssc_version" aarch64 sheng
 
