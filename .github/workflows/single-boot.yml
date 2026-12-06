@@ -1,4 +1,4 @@
-name: Build Slackware Sheng (dual boot)
+name: Slackware Sheng · Single boot
 
 on:
   push:
@@ -33,7 +33,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-dual-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  group: build-single-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
@@ -41,7 +41,7 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       profile: ${{ inputs.profile || 'tty' }}
-      partlabel: linux
+      partlabel: userdata
       username: ${{ inputs.username || 'sheng' }}
       autologin: ${{ github.event_name != 'workflow_dispatch' || inputs.autologin }}
       hostname: ${{ inputs.hostname || 'slackware-sheng' }}

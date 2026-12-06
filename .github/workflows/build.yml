@@ -23,8 +23,13 @@ on:
       locale:
         type: string
         default: en_US.UTF-8
+      publish_repository:
+        type: boolean
+        default: false
     secrets:
       password:
+        required: false
+      repository_signing_key:
         required: false
 
 permissions:
@@ -239,7 +244,7 @@ jobs:
           if-no-files-found: error
 
   desktop:
-    if: inputs.profile != 'tty'
+    if: inputs.profile != 'tty' || inputs.publish_repository
     needs: slackware
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
@@ -411,3 +416,52 @@ jobs:
             dist/image/SHA256SUMS
           compression-level: 6
           if-no-files-found: error
+
+  repository:
+    if: inputs.publish_repository && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [packages, desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency: sheng-slackpkg-pages
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: sheng-packages
+          path: dist/packages
+      - uses: actions/download-artifact@v4
+        with:
+          name: sheng-desktop-packages
+          path: dist/packages-desktop
+      - name: Sign the package repository
+        env:
+          SIGNING_KEY: ${{ secrets.repository_signing_key }}
+        run: |
+          test -n "$SIGNING_KEY"
+          GNUPGHOME=$(mktemp -d)
+          export GNUPGHOME
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
+          unset SIGNING_KEY
+          scripts/publish-repository site/aarch64 keys/sheng.asc dist/packages dist/packages-desktop
+          touch site/.nojekyll
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: deploy
+      - name: Verify published index
+        env:
+          PAGES_URL: ${{ steps.deploy.outputs.page_url }}
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors "${PAGES_URL%/}/aarch64/CHECKSUMS.md5?build=$GITHUB_SHA" -o "$RUNNER_TEMP/published-checksums"
+          cmp site/aarch64/CHECKSUMS.md5 "$RUNNER_TEMP/published-checksums"

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+project=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export GNUPGHOME=$work/gnupg
+for profile in tty kde gnome niri umbriel; do
+    "$project/scripts/configure-repositories" "$work/$profile" "$profile"
+    (
+        declare -A MIRRORPLUS
+        source "$work/$profile/etc/slackpkg/slackpkgplus.conf"
+        [[ $STRICTGPG == on && ${MIRRORPLUS[sheng]} == https://murkiness4095.github.io/slackware-sheng/aarch64/ ]]
+        case $profile in
+            tty|kde) [[ ${REPOPLUS[*]} == sheng ]] ;;
+            gnome) [[ ${REPOPLUS[*]} == 'sheng gnome' ]] ;;
+            *) [[ ${REPOPLUS[*]} == 'sheng noctalia niriwm nwg-shell hyprwm dux' ]] ;;
+        esac
+    )
+done
+mkdir -m700 "$GNUPGHOME"
+gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key 'Repository fixture' ed25519 sign 0
+gpg --armor --export > "$work/key.asc"
+mkdir -p "$work/payload/install" "$work/device" "$work/desktop"
+for name in device-test desktop-test; do
+    printf '%s: Fixture\n' "$name" > "$work/payload/install/slack-desc"
+    archive=$(cd "$work" && "$project/scripts/makepkg" payload "$name" 1 noarch 1 sheng)
+    mv "$archive" "$work/${name%-test}/"
+done
+for component in device desktop; do "$project/scripts/package-metadata" "$work/$component"; done
+"$project/scripts/publish-repository" "$work/site" "$work/key.asc" "$work/device" "$work/desktop"
+(cd "$work/site" && md5sum -c CHECKSUMS.md5 && gpg --verify CHECKSUMS.md5.asc CHECKSUMS.md5 && for package in ./*.txz; do gpg --verify "$package.asc" "$package"; done)
+[[ $(grep -c '^PACKAGE NAME:' "$work/site/PACKAGES.TXT") == 2 ]]
+# Missing signing key or changed artifacts must not produce a repository.
+printf 'corrupt' >> "$work/device/device-test-1-noarch-1_sheng.txz"
+if "$project/scripts/publish-repository" "$work/bad" "$work/key.asc" "$work/device" "$work/desktop"; then exit 1; fi
+printf 'Repository tests passed\n'

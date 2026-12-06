@@ -161,6 +161,21 @@ case $profile in
     gnome) lngn_fetch gnome ;;
 esac
 
+"$project/scripts/configure-repositories" "$root" "$profile"
+install -d -m755 "$root/var/lib/slackpkg/gpg"
+gpg --batch --yes --dearmor -o "$root/var/lib/slackpkg/gpg/GPG-KEY-slackware.gpg" "$work/GPG-KEY"
+gpg --batch --yes --dearmor -o "$root/var/lib/slackpkg/gpg/GPG-KEY-sheng.gpg" "$project/keys/sheng.asc"
+if [[ -f $work/lngn-key ]]; then
+    for repo in gnome noctalia niriwm nwg-shell hyprwm dux; do
+        gpg --batch --yes --dearmor -o "$root/var/lib/slackpkg/gpg/GPG-KEY-$repo.gpg" "$work/lngn-key"
+    done
+fi
+install -d -m700 "$root/root/.gnupg"
+gpg --batch --no-autostart --homedir "$root/root/.gnupg" --import "$work/GPG-KEY" "$project/keys/sheng.asc"
+if [[ -f $work/lngn-key ]]; then
+    gpg --batch --no-autostart --homedir "$root/root/.gnupg" --import "$work/lngn-key"
+fi
+
 locale=${SHENG_LOCALE:-en_US.UTF-8}
 [[ $locale =~ ^[a-z]{2}_[A-Z]{2}\.UTF-8$ || $locale == C.UTF-8 ]] || { echo 'Invalid locale' >&2; exit 1; }
 if [[ $locale != C.UTF-8 ]]; then

@@ -14,8 +14,8 @@ Single boot uses `userdata`. Dual boot preserves Android in slot A and its user 
 | Manually upgrade or roll back the kernel | [Manual upgrades and rollback](docs/updates.en.md) |
 | Customize the build and understand CI | [Build guide](docs/build.en.md) |
 
-[Single-boot builds](https://github.com/Murkiness4095/slackware-sheng/actions/workflows/build-single.yml) · [Dual-boot builds](https://github.com/Murkiness4095/slackware-sheng/actions/workflows/build-dual.yml)
+[Single-boot builds](https://github.com/Murkiness4095/slackware-sheng/actions/workflows/single-boot.yml) · [Dual-boot builds](https://github.com/Murkiness4095/slackware-sheng/actions/workflows/dual-boot.yml)
 
-Board support follows [debian-sheng](https://github.com/ianchb/debian-sheng), with U-Boot from [nixos-sheng](https://github.com/Murkiness4095/nixos-sheng) and hardware and desktop integration informed by [void-sheng](https://github.com/Murkiness4095/void-sheng), [gentoo-sheng](https://github.com/Murkiness4095/gentoo-sheng), [Guix-sheng](https://github.com/Murkiness4095/Guix-sheng) and [arch-sheng](https://github.com/Murkiness4095/arch-sheng). Artifacts are available through Actions only; no Releases or automatic update repository are provided.
+Board support follows [debian-sheng](https://github.com/ianchb/debian-sheng), with U-Boot from [nixos-sheng](https://github.com/Murkiness4095/nixos-sheng) and hardware and desktop integration informed by [void-sheng](https://github.com/Murkiness4095/void-sheng), [gentoo-sheng](https://github.com/Murkiness4095/gentoo-sheng), [Guix-sheng](https://github.com/Murkiness4095/Guix-sheng) and [arch-sheng](https://github.com/Murkiness4095/arch-sheng). Images are available through Actions; the signed device repository becomes available after its first successful deployment. No automatic source updates or Releases.
 
 See [LICENSE](LICENSE). Third-party components and vendor firmware are subject to their respective licenses.

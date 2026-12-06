@@ -2,7 +2,14 @@
 
 [Project home](../README.en.md) · [简体中文](updates.md)
 
-This project does not provide automatic updates, a device repository or GitHub Releases. The base system uses Slackware's native pkgtools with the official `-current` mirror and retains signature verification. Review the [ChangeLog](https://slackware.uk/slackwarearm/slackwareaarch64-current/ChangeLog.txt) and back up the system before changing packages. Slackware does not automatically resolve dependencies.
+The base system uses official `-current`, device packages use the [Sheng repository](https://murkiness4095.github.io/slackware-sheng/aarch64/), and graphical profiles enable their corresponding lngn repositories. `slackpkg+` manages these sources with per-repository signature verification. The repository becomes usable after its first successful deployment. Review the [ChangeLog](https://slackware.uk/slackwarearm/slackwareaarch64-current/ChangeLog.txt) and back up the system first; Slackware does not resolve dependencies automatically.
+
+```sh
+sudo slackpkg update
+sudo slackpkg upgrade-all
+```
+
+Review the upgrade list and install new dependencies as needed. Do not blindly run `clean-system` or install all third-party packages. There are no unattended upgrades, automatic source commits or Releases.
 
 ## Upgrade the kernel
 

@@ -6,10 +6,10 @@
 
 | 工作流 | 根分区 | 镜像产物 |
 | --- | --- | --- |
-| `build-single.yml` | `userdata` | `flash-userdata-<profile>` |
-| `build-dual.yml` | `linux` | `flash-linux-<profile>` |
+| `single-boot.yml` | `userdata` | `flash-userdata-<profile>` |
+| `dual-boot.yml` | `linux` | `flash-linux-<profile>` |
 
-手动运行时选择分支和参数。push / PR 默认构建 TTY；不进行定时构建、自动发布或自动更新。
+push / PR 默认构建 TTY。双系统主分支 push 另发布签名软件包仓库；手动运行可选择 `publish_repository`。不进行定时依赖更新或 Release 发布。
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -25,11 +25,13 @@
 
 1. 轻量检查：Shell 语法及包管理回归测试。
 2. 获取官方包清单摘要；每个构建任务验证清单签名并绑定同一摘要。
-3. ARM64 runner 编译板级内核，使用原生 Slackware chroot 编译设备用户态包。图形 profile 另建 Rime 软件包；TTY 跳过此任务。
+3. ARM64 runner 编译板级内核，使用原生 Slackware chroot 编译设备用户态包。图形 profile 或软件源发布任务另建 Rime 软件包。
 4. 构建对应布局的 U-Boot，使用 pkgtools 安装基础系统和设备包，生成 extlinux 配置。
 5. 检查文件系统、生成 sparse 镜像并上传 artifacts。
 
 `sheng-packages` 和 `sheng-desktop-packages` 各含 `.txz`、`PACKAGES.TXT` 及相对路径 `SHA256SUMS`。设备软件包缓存按源码、配方及官方清单摘要区分。若镜像站在构建期间变化导致摘要不匹配，重新运行整个工作流。
+
+软件源发布使用 `SHENG_REPO_SIGNING_KEY` secret 与 `keys/sheng.asc` 公钥，验证全部包的签名与清单，再部署到 GitHub Pages。单系统不重复发布。
 
 ## 本地构建
 

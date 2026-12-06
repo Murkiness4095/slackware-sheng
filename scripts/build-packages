@@ -64,6 +64,19 @@ mkdir -p "$work/src" "$firmware_root/usr/lib/firmware/updates"
 )
 pack "$firmware_root" sheng-firmware "$firmware_version" noarch sheng
 
+slackpkg_root=$work/slackpkgplus
+(
+    cd "$work/src"
+    download "https://codeload.github.com/zuno/slackpkgplus/tar.gz/$slackpkgplus_commit" slackpkgplus.tar.gz "$slackpkgplus_sha"
+    tar -xf slackpkgplus.tar.gz
+    src=slackpkgplus-$slackpkgplus_commit/src
+    install -d "$slackpkg_root/install" "$slackpkg_root/usr/doc/slackpkg+-$slackpkgplus_version"
+    install -Dm755 "$src/slackpkgplus.sh" "$slackpkg_root/usr/libexec/slackpkg/functions.d/slackpkgplus.sh"
+    cp "$src/README" "$src/CHANGES" "$slackpkg_root/usr/doc/slackpkg+-$slackpkgplus_version/"
+    cp "$src/slack-desc" "$slackpkg_root/install/slack-desc"
+)
+pack "$slackpkg_root" 'slackpkg+' "$slackpkgplus_version" noarch sheng
+
 mkdir -p "$buildroot"
 bootstrap_slackware "$buildroot" "$slackware_series x"
 mount_target "$buildroot"

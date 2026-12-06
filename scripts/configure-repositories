@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+project=$(cd "$(dirname "$0")/.." && pwd)
+root=${1:?usage: configure-repositories ROOT PROFILE}
+profile=${2:?missing profile}
+source "$project/scripts/desktop-sources"
+repos=(sheng)
+case $profile in
+    tty|kde) ;;
+    gnome) repos+=(gnome) ;;
+    niri|umbriel) repos+=(noctalia niriwm nwg-shell hyprwm dux) ;;
+    *) exit 1 ;;
+esac
+install -d "$root/etc/slackpkg" "$root/usr/share/sheng/keys"
+install -m644 "$project/keys/sheng.asc" "$root/usr/share/sheng/keys/sheng.asc"
+{
+    printf 'SLACKPKGPLUS=on\nSTRICTGPG=on\nGREYLIST=off\nUSEBL=on\nALLOW32BIT=off\nWGETOPTS="--timeout=30 --tries=3"\n'
+    printf 'REPOPLUS=( %s )\n' "${repos[*]}"
+    printf 'PKGS_PRIORITY=( sheng:.* )\nTAG_PRIORITY=off\n'
+    printf "MIRRORPLUS['sheng']=https://murkiness4095.github.io/slackware-sheng/aarch64/\n"
+    for repo in "${repos[@]:1}"; do printf "MIRRORPLUS['%s']=%s/%s/\n" "$repo" "$lngn_base" "$repo"; done
+} > "$root/etc/slackpkg/slackpkgplus.conf"

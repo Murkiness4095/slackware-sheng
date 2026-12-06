@@ -1,4 +1,4 @@
-name: Build Slackware Sheng (single boot)
+name: Slackware Sheng · Dual boot
 
 on:
   push:
@@ -28,12 +28,18 @@ on:
         description: System locale
         type: string
         default: en_US.UTF-8
+      publish_repository:
+        description: Publish the signed package repository
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 concurrency:
-  group: build-single-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  group: build-dual-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
@@ -41,10 +47,12 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       profile: ${{ inputs.profile || 'tty' }}
-      partlabel: userdata
+      partlabel: linux
       username: ${{ inputs.username || 'sheng' }}
       autologin: ${{ github.event_name != 'workflow_dispatch' || inputs.autologin }}
       hostname: ${{ inputs.hostname || 'slackware-sheng' }}
       locale: ${{ inputs.locale || 'en_US.UTF-8' }}
+      publish_repository: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_repository)) }}
     secrets:
       password: ${{ github.event_name == 'workflow_dispatch' && secrets.SHENG_PASSWORD || '' }}
+      repository_signing_key: ${{ secrets.SHENG_REPO_SIGNING_KEY }}

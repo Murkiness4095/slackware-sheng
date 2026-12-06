@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# publish-repository SITE PUBLIC_KEY DEVICE_PACKAGES DESKTOP_PACKAGES
+set -euo pipefail
+export LC_ALL=C
+project=$(cd "$(dirname "$0")/.." && pwd)
+[[ $# == 4 ]] || { echo 'usage: publish-repository SITE PUBLIC_KEY DEVICE_PACKAGES DESKTOP_PACKAGES' >&2; exit 1; }
+out=$(realpath -m "$1")
+key=$(realpath "$2")
+shift 2
+[[ ! -e $out ]] || { echo 'Repository output must not exist' >&2; exit 1; }
+fingerprint=$(gpg --batch --with-colons --show-keys "$key" | awk -F: '$1=="pub" {n++} $1=="fpr" && n==1 && !f {f=$10} END {if(n!=1 || !f) exit 1; print f}')
+gpg --batch --list-secret-keys "$fingerprint" >/dev/null
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/site"
+shopt -s nullglob
+for source in "$@"; do
+    (
+        cd "$source"
+        packages=(./*.txz)
+        (( ${#packages[@]} > 0 ))
+        diff -u <(printf '%s\n' "${packages[@]}" ./PACKAGES.TXT | sort) <(cut -c67- SHA256SUMS | sort)
+        sha256sum --strict -c SHA256SUMS
+        for package in "${packages[@]}"; do
+            [[ ! -e $work/site/${package##*/} ]]
+            cp "$package" "$work/site/"
+        done
+    )
+done
+site=$work/site
+"$project/scripts/package-metadata" "$site"
+cp "$key" "$site/GPG-KEY"
+cd "$site"
+for package in ./*.txz; do
+    gpg --batch --armor --local-user "$fingerprint" --detach-sign "$package"
+    printf '||   Package:  %s\n' "$package"
+    tar -tvf "$package"
+    printf '\n'
+done | bzip2 -c > MANIFEST.bz2
+{
+    date -u '+%a %b %e %H:%M:%S UTC %Y'
+    for package in ./*.txz; do printf '%s: Rebuilt.\n' "$package"; done
+} > ChangeLog.txt
+ls -l --time-style=long-iso ./*.txz ./*.asc ./PACKAGES.TXT ./MANIFEST.bz2 ./ChangeLog.txt ./GPG-KEY > FILELIST.TXT
+md5sum ./*.txz ./*.txz.asc ./PACKAGES.TXT ./MANIFEST.bz2 ./ChangeLog.txt ./FILELIST.TXT ./GPG-KEY > CHECKSUMS.md5
+gpg --batch --armor --local-user "$fingerprint" --detach-sign CHECKSUMS.md5
+mkdir -m700 "$work/verify"
+gpg --batch --homedir "$work/verify" --import "$key"
+gpg --batch --homedir "$work/verify" --verify CHECKSUMS.md5.asc CHECKSUMS.md5
+for package in ./*.txz; do gpg --batch --homedir "$work/verify" --verify "$package.asc" "$package"; done
+touch .nojekyll
+cd "$work"
+mkdir -p "${out%/*}"
+mv "$site" "$out"

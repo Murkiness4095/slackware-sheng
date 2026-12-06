@@ -6,10 +6,10 @@
 
 | Workflow | Root partition | Flash artifact |
 | --- | --- | --- |
-| `build-single.yml` | `userdata` | `flash-userdata-<profile>` |
-| `build-dual.yml` | `linux` | `flash-linux-<profile>` |
+| `single-boot.yml` | `userdata` | `flash-userdata-<profile>` |
+| `dual-boot.yml` | `linux` | `flash-linux-<profile>` |
 
-Select the branch and inputs when dispatching a workflow. Pushes and PRs build TTY by default. There are no scheduled rebuilds, automatic releases or automatic updates.
+Pushes and PRs build TTY by default. Main-branch dual-boot pushes also publish the signed package repository; manual runs offer `publish_repository`. No scheduled source updates or Releases.
 
 | Input | Default | Description |
 | --- | --- | --- |
@@ -25,11 +25,13 @@ An optional repository secret `SHENG_PASSWORD` sets the initial password on manu
 
 1. Check shell syntax and package management regression tests.
 2. Obtain the official package manifest digest. Each build verifies the manifest signature and uses the same digest.
-3. Compile the board kernel on an ARM64 runner and device userspace in a native Slackware chroot. Graphical profiles build Rime separately; TTY skips that job.
+3. Compile the board kernel on an ARM64 runner and device userspace in a native Slackware chroot. Graphical profiles and repository publishing also build Rime packages.
 4. Build U-Boot for the selected layout, install the base and device packages with pkgtools, and generate extlinux entries.
 5. Check the filesystem, convert to Android sparse format, and upload artifacts.
 
 `sheng-packages` and `sheng-desktop-packages` contain `.txz` archives, `PACKAGES.TXT` and relative-path `SHA256SUMS`. Binary package caches are keyed by sources, recipes and the official manifest digest. If the mirror changes during a run and its digest no longer matches, rerun the entire workflow.
+
+Repository publishing uses the `SHENG_REPO_SIGNING_KEY` secret and `keys/sheng.asc` public key, verifies package and index signatures, then deploys to GitHub Pages. The single-boot workflow does not publish a duplicate repository.
 
 ## Local builds
 
