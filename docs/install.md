@@ -1,84 +1,53 @@
-# 刷机指南
+# 安装指南
 
-镜像来自 GitHub Actions 的构建产物（workflow 手动触发时勾选
-`publish_release` 会发布到 Releases；push/schedule 构建产出的
-artifact 需要 GitHub 账号登录后下载）。
+[项目首页](../README.md) · [English](install.en.md)
 
-每个布局两个文件：
+从同一次 GitHub Actions 成功运行下载 `flash-linux-<profile>`（双系统）或 `flash-userdata-<profile>`（单系统）。解包后执行 `sha256sum -c SHA256SUMS`。以下以 TTY 为例，其它桌面将文件名中的 `tty` 替换为对应 profile。
 
-| 文件 | 说明 |
-|---|---|
-| `uboot-linux.img` / `uboot-userdata.img` | U-Boot `boot.img`（本仓库自建） |
-| `rootfs-linux-tty.img` / `rootfs-userdata-tty.img` | Slackware rootfs（Android sparse 格式） |
+## 刷写前
 
-`linux` = 双系统（Android 留在 A 槽，Slackware 用 B 槽 + `linux` 分区）；
-`userdata` = 单系统（会清空 Android 的 `userdata` 分区）。
+使用已解锁 bootloader 的小米平板 6S Pro，准备 Android platform-tools，并备份设备数据。核对 `fastboot getvar product` 为 `sheng`，以及分区大小足够容纳 sparse 镜像展开后的文件系统。
 
-## 前置
+## 双系统
 
-- 解锁 bootloader 的平板，进入 fastboot（音量减 + 电源）。
-- 刷机前先备份 Android 数据。
-
-## 双系统（推荐）
+要求 Android A 槽可正常启动，并已建立允许覆盖的独立 `linux` 分区。不要擦除 Android 的 `userdata`、`metadata` 或 A 槽分区。
 
 ```sh
 fastboot erase dtbo_b
 fastboot flash boot_b uboot-linux.img
-fastboot erase userdata          # 必须先擦 userdata 再刷 rootfs
+fastboot erase linux
 fastboot flash linux rootfs-linux-tty.img
 fastboot set_active b
 fastboot reboot
 ```
 
-注意：
-
-- `erase dtbo_b` 不能省，否则可能花屏或不启动。
-- **先 `erase userdata` 再 flash rootfs**：不擦直接刷，ext4 的未初始化
-  块组可能损坏（nixos-sheng 记录过的坑）。
-- 首次启动：U-Boot → extlinux → 内核 → `rc.local` 自动 `resize2fs` 把
-  rootfs 扩到整个分区，然后起 `rc.sheng-services`（触控/充电认证/QTEE）
-  和 `sshd`。
-- 默认用户 `sheng`，密码 `sheng`（构建时可指定）。root 登录已锁定，
-  需要 root 用 `su`。
-
-回到 Android：
-
-```sh
-fastboot set_active a && fastboot reboot
-```
-
-系统内进 fastboot / recovery：
-
-```sh
-sudo sheng-reboot bootloader   # 重启进 fastboot（相当于 fastboot reboot bootloader）
-sudo sheng-reboot recovery     # 重启进 recovery/bootmenu
-```
-走的是 SysVinit 正常关机路径（rc.local_shutdown 钩子），不是硬切电源。
+返回 Android 时，在 fastboot 下执行 `fastboot set_active a` 和 `fastboot reboot`。
 
 ## 单系统
 
+以下操作会覆盖两个启动槽，并清空 Android 用户数据。
+
 ```sh
-fastboot erase dtbo_ab
-fastboot flash boot_ab uboot-userdata.img
+fastboot erase dtbo_a
+fastboot flash boot_a uboot-userdata.img
+fastboot erase dtbo_b
+fastboot flash boot_b uboot-userdata.img
 fastboot erase userdata
 fastboot flash userdata rootfs-userdata-tty.img
 fastboot reboot
 ```
 
-## 首次登录后的网络
+## 首次启动
 
-USB 键盘 + 屏上控制台直接登录即可。Wi-Fi 手动配置：
+- 默认用户及密码均为 `sheng`，登录后立即用 `passwd` 修改密码。root 账号锁定，管理操作用 `sudo`。
+- 运行 `findmnt /`、`df -h /` 检查根设备及自动扩容结果。
+- 使用 `nmtui` 配置 Wi-Fi。SSH 默认不启用；需要远程登录时，修改初始密码、配置公钥后启用 `rc.sshd`。
+- 定向重启：`sudo reboot bootloader` 或 `sudo reboot recovery`；后者要求对应槽已安装可启动的恢复环境。
 
-```sh
-# /etc/rc.d/rc.inet1.conf
-IFNAME[0]="wlan0"
-USE_DHCP[0]="yes"
-WLAN_WPA[0]="on"
-```
+定向重启走 SysVinit 正常关机流程。在文件系统卸载后的最终重启分支执行定向重启，不替换 `/sbin/reboot`。
 
-```sh
-wpa_passphrase "你的SSID" "密码" > /etc/wpa_supplicant.conf
-/etc/rc.d/rc.inet1 restart
-```
+## 自定义镜像
 
-ssh 需要把公钥放进 `~/.ssh/authorized_keys`（root 默认禁止密码登录）。
+手动构建时可指定桌面、自动登录、用户名、主机名和 locale。自定义初始密码仅通过仓库 secret `SHENG_PASSWORD` 提供；镜像中仍包含密码哈希，不要使用其他服务的密码。若上游 `-current` 在构建期间发生变化，应重新运行整个工作流，以保持各任务使用的包清单一致。
+
+其余设备验收项见[硬件指南](hardware.md)。

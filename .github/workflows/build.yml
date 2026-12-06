@@ -14,113 +14,200 @@ on:
       username:
         type: string
         default: sheng
-      password:
-        type: string
-        default: sheng
-      publish_repository:
-        description: Publish the package set to the gh-pages slackpkg+ mirror
+      autologin:
         type: boolean
-        default: false
+        default: true
+      hostname:
+        type: string
+        default: slackware-sheng
+      locale:
+        type: string
+        default: en_US.UTF-8
+    secrets:
+      password:
+        required: false
 
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  packages:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 120
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check shell syntax
+        run: |
+          while IFS= read -r -d '' file; do
+            [[ -f $file ]] || continue
+            case "$file" in
+              board/*-sources|scripts/*-sources|*.sh) bash -n "$file" ;;
+              *) if grep -Iq . "$file" && head -n 1 "$file" | grep -Eq '^#!.*\b(ba)?sh\b'; then bash -n "$file"; fi ;;
+            esac
+          done < <(git ls-files -z -- scripts board packages profiles)
+      - name: Run shell tests
+        run: |
+          for test_script in scripts/test-*; do
+            bash "$test_script"
+          done
+
+  slackware:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      manifest-sha256: ${{ steps.manifest.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Identify the Slackware snapshot
+        id: manifest
+        run: |
+          source board/image-sources
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/CHECKSUMS.md5" \
+            "${slackware_mirror%/}/$slackware_suite/CHECKSUMS.md5"
+          digest=$(sha256sum "$RUNNER_TEMP/CHECKSUMS.md5")
+          printf 'sha256=%s\n' "${digest%% *}" >> "$GITHUB_OUTPUT"
+
+  packages:
+    needs: slackware
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    concurrency:
+      # Both layouts share the device package cache for this revision.
+      group: sheng-device-packages-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}-${{ github.sha }}-${{ needs.slackware.outputs.manifest-sha256 }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore the device packages cache
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: dist/packages
+          key: packages-v3-ubuntu-24.04-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ hashFiles('board/*-sources', 'scripts/build-kernel', 'scripts/build-packages', 'scripts/build-hardware-packages', 'scripts/download', 'scripts/makepkg', 'scripts/slackware-bootstrap', 'scripts/package-metadata', 'packages/**', 'profiles/**') }}
       - name: Install build dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           # ubuntu-ports occasionally serves a just-removed version (404)
           # while its index is refreshed; retry the whole step.
           for attempt in 1 2 3 4; do
-            sudo apt-get update -o Acquire::Retries=5
-            if sudo apt-get install -y --no-install-recommends \
+            if sudo apt-get update -o Acquire::Retries=5 &&
+               sudo apt-get install -y --no-install-recommends \
                 build-essential bc bison flex libelf-dev libssl-dev zstd kmod ccache \
-                meson ninja-build pkg-config libglib2.0-dev libqmi-glib-dev \
-                libprotobuf-c-dev libmbim-glib-dev protobuf-compiler protobuf-c-compiler python3 python3-pip; then
+                gnupg util-linux xz-utils; then
               break
             fi
             if (( attempt == 4 )); then exit 1; fi
             echo "apt attempt $attempt failed; retrying"
             sleep 15
           done
-          # Ubuntu noble ships meson 1.3; libssc needs >= 1.4.
-          for attempt in 1 2 3 4; do
-            if sudo pip3 install --break-system-packages --quiet 'meson>=1.4'; then
-              break
-            fi
-            if (( attempt == 4 )); then exit 1; fi
-            sleep 15
-          done
-          meson --version
-      - name: Restore the device packages cache
-        id: cache
-        uses: actions/cache/restore@v4
-        with:
-          path: dist/packages
-          key: packages-${{ runner.arch }}-${{ hashFiles('board/kernel-sources', 'board/device-sources', 'scripts/build-kernel', 'scripts/build-packages', 'packages/**') }}
       - name: Restore the kernel compiler cache
         id: ccache
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: ccache-${{ runner.arch }}-${{ hashFiles('board/kernel-sources') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ccache-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('board/kernel-sources') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            ccache-${{ runner.arch }}-${{ hashFiles('board/kernel-sources') }}-
-            ccache-${{ runner.arch }}-
+            ccache-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('board/kernel-sources') }}-
+            ccache-ubuntu-24.04-${{ runner.arch }}-
+      - name: Restore the Slackware build downloads
+        id: package-downloads
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/sheng/slackware
+          key: slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}
+          restore-keys: |
+            slackware-downloads-v3-${{ runner.arch }}-build-
       - name: Build the Sheng packages
         if: steps.cache.outputs.cache-hit != 'true'
+        id: build-packages
+        env:
+          SHENG_SLACKWARE_MANIFEST_SHA256: ${{ needs.slackware.outputs.manifest-sha256 }}
         run: |
-          mkdir -p dist/packages
-          CCACHE_DIR="$PWD/.ccache" ccache -M 5G -c >/dev/null 2>&1 || true
-          CCACHE_DIR="$PWD/.ccache" bash scripts/build-packages dist/packages
+          mkdir -p dist/packages .cache/sheng/slackware
+          sudo TMPDIR=/tmp CCACHE_DIR="$PWD/.ccache" CCACHE_MAXSIZE=5G SHENG_PACKAGE_CACHE="$PWD/.cache/sheng/slackware" \
+            SHENG_SLACKWARE_MANIFEST_SHA256="$SHENG_SLACKWARE_MANIFEST_SHA256" \
+            bash scripts/build-packages dist/packages
+      - name: Reclaim root-owned device build output
+        id: reclaim-packages
+        if: ${{ !cancelled() && (steps.build-packages.outcome == 'success' || steps.build-packages.outcome == 'failure') }}
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" dist/packages .cache/sheng/slackware
+          if [[ -d .ccache ]]; then sudo chown -R "$(id -u):$(id -g)" .ccache; fi
+      - name: Save the Slackware build downloads
+        if: steps.reclaim-packages.outcome == 'success' && steps.package-downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/sheng/slackware
+          key: ${{ steps.package-downloads.outputs.cache-primary-key }}
       - name: Save the kernel compiler cache
-        # Save even when a later package fails, so a rerun skips the
-        # long kernel compile instead of repeating it.
-        if: always() && steps.cache.outputs.cache-hit != 'true'
+        # A later package can fail after the kernel has already compiled.
+        if: ${{ !cancelled() && steps.reclaim-packages.outcome == 'success' && steps.ccache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: .ccache
-          key: ccache-${{ runner.arch }}-${{ hashFiles('board/kernel-sources') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+      - name: Verify the device packages
+        working-directory: dist/packages
+        run: &verify_packages |
+          shopt -s nullglob
+          packages=(./*.txz)
+          (( ${#packages[@]} > 0 ))
+          test -s PACKAGES.TXT
+          test -s SHA256SUMS
+          diff -u <(printf '%s\n' "${packages[@]}" ./PACKAGES.TXT | LC_ALL=C sort) \
+                  <(cut -c67- SHA256SUMS | LC_ALL=C sort)
+          sha256sum --strict -c SHA256SUMS
       - name: Save the device packages cache
         if: success() && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: dist/packages
-          key: packages-${{ runner.arch }}-${{ hashFiles('board/kernel-sources', 'board/device-sources', 'scripts/build-kernel', 'scripts/build-packages', 'packages/**') }}
-      - name: Verify the package set
-        run: |
-          test -f dist/packages/PACKAGES.TXT
-          test -f dist/packages/SHA256SUMS
-          cd dist/packages && sha256sum -c SHA256SUMS
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
           name: sheng-packages
-          path: dist/packages/
+          overwrite: true
+          path: |
+            dist/packages/*.txz
+            dist/packages/PACKAGES.TXT
+            dist/packages/SHA256SUMS
           compression-level: 0
           if-no-files-found: error
 
   uboot:
+    needs: checks
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
+    env:
+      PARTLABEL: ${{ inputs.partlabel }}
     steps:
       - uses: actions/checkout@v4
-      - name: Cache the U-Boot image
+        with:
+          persist-credentials: false
+      - name: Restore the U-Boot cache
         id: uboot
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: dist/uboot
-          key: uboot-v2-${{ inputs.partlabel }}-${{ hashFiles('board/u-boot-sources', 'board/u-boot-patches/*', 'scripts/build-uboot') }}
+          key: uboot-v3-ubuntu-24.04-${{ runner.arch }}-${{ inputs.partlabel }}-${{ hashFiles('board/u-boot-sources', 'board/u-boot-patches/**', 'scripts/build-uboot', 'scripts/download') }}
       - name: Install build dependencies
         if: steps.uboot.outputs.cache-hit != 'true'
         run: |
           for attempt in 1 2 3 4; do
-            sudo apt-get update -o Acquire::Retries=5
-            if sudo apt-get install -y --no-install-recommends \
+            if sudo apt-get update -o Acquire::Retries=5 &&
+               sudo apt-get install -y --no-install-recommends \
                 build-essential bc bison flex libssl-dev swig python3-dev xxd; then
               break
             fi
@@ -131,122 +218,142 @@ jobs:
       - name: Build the sheng U-Boot
         if: steps.uboot.outputs.cache-hit != 'true'
         run: bash scripts/build-uboot dist/uboot "$PARTLABEL"
-        env:
-          PARTLABEL: ${{ inputs.partlabel }}
+      - name: Verify the U-Boot image
+        working-directory: dist/uboot
+        run: &verify_uboot |
+          test -s "uboot-$PARTLABEL.img"
+          test "$(cut -c67- SHA256SUMS)" = "uboot-$PARTLABEL.img"
+          sha256sum --strict -c SHA256SUMS
+      - name: Save the U-Boot cache
+        if: steps.uboot.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: dist/uboot
+          key: ${{ steps.uboot.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
           name: uboot-${{ inputs.partlabel }}
+          overwrite: true
           path: dist/uboot/
           compression-level: 0
           if-no-files-found: error
 
-  # The Rime input stack, built inside a Slackware -current chroot.
   desktop:
+    if: inputs.profile != 'tty'
+    needs: slackware
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Restore the desktop packages cache
-        id: desktop
+        id: desktop-cache
         uses: actions/cache/restore@v4
         with:
           path: dist/packages-desktop
-          key: desktop-packages-${{ runner.arch }}-${{ hashFiles('scripts/desktop-sources', 'scripts/build-desktop-packages') }}
+          key: desktop-packages-v2-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ hashFiles('board/image-sources', 'scripts/build-desktop-packages', 'scripts/desktop-sources', 'scripts/download', 'scripts/makepkg', 'scripts/slackware-bootstrap', 'scripts/package-metadata') }}
+      - name: Install bootstrap tools
+        if: steps.desktop-cache.outputs.cache-hit != 'true'
+        run: |
+          for attempt in 1 2 3 4; do
+            if sudo apt-get update -o Acquire::Retries=5 &&
+               sudo apt-get install -y --no-install-recommends gnupg util-linux xz-utils; then
+              break
+            fi
+            if (( attempt == 4 )); then exit 1; fi
+            sleep 15
+          done
+      - name: Restore the Slackware build downloads
+        id: desktop-downloads
+        if: steps.desktop-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/sheng/slackware
+          key: slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}
+          restore-keys: |
+            slackware-downloads-v3-${{ runner.arch }}-build-
       - name: Build the desktop packages
-        if: steps.desktop.outputs.cache-hit != 'true'
-        run: sudo -E bash scripts/build-desktop-packages dist/packages-desktop
+        if: steps.desktop-cache.outputs.cache-hit != 'true'
+        env:
+          SHENG_SLACKWARE_MANIFEST_SHA256: ${{ needs.slackware.outputs.manifest-sha256 }}
+        run: |
+          mkdir -p dist/packages-desktop .cache/sheng/slackware
+          sudo TMPDIR=/tmp SHENG_PACKAGE_CACHE="$PWD/.cache/sheng/slackware" \
+            SHENG_SLACKWARE_MANIFEST_SHA256="$SHENG_SLACKWARE_MANIFEST_SHA256" \
+            bash scripts/build-desktop-packages dist/packages-desktop
+          sudo chown -R "$(id -u):$(id -g)" dist/packages-desktop .cache/sheng/slackware
+      - name: Save the Slackware build downloads
+        if: steps.desktop-downloads.outputs.cache-primary-key != '' && steps.desktop-downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/sheng/slackware
+          key: ${{ steps.desktop-downloads.outputs.cache-primary-key }}
+      - name: Verify the desktop packages
+        working-directory: dist/packages-desktop
+        run: *verify_packages
       - name: Save the desktop packages cache
-        if: success() && steps.desktop.outputs.cache-hit != 'true'
+        if: steps.desktop-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: dist/packages-desktop
-          key: desktop-packages-${{ runner.arch }}-${{ hashFiles('scripts/desktop-sources', 'scripts/build-desktop-packages') }}
+          key: ${{ steps.desktop-cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
           name: sheng-desktop-packages
-          path: dist/packages-desktop/
+          overwrite: true
+          path: |
+            dist/packages-desktop/*.txz
+            dist/packages-desktop/PACKAGES.TXT
+            dist/packages-desktop/SHA256SUMS
           compression-level: 0
           if-no-files-found: error
-  # Device repository: publish the package set as a slackpkg+ mirror so
-  # on-device updates (sheng-update) flow through slackpkg itself.
-  mirror:
-    if: inputs.publish_repository
-    needs: [packages, desktop]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      actions: read
-      pages: write
-      id-token: write
-    concurrency:
-      # Shared across pipelines: never two deployments at once.
-      group: sheng-mirror-pages
-      cancel-in-progress: false
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: sheng-packages
-          path: dist/packages
-      - uses: actions/download-artifact@v4
-        with:
-          name: sheng-desktop-packages
-          path: dist/packages
-      - name: Assemble the mirror
-        run: bash scripts/publish-mirror dist/packages site
-      - uses: actions/upload-pages-artifact@v5
-        id: pages-artifact
-        with:
-          path: site
-      - name: Wait for Pages artifact metadata
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ARTIFACT_ID: ${{ steps.pages-artifact.outputs.artifact_id }}
-        run: |
-          test -n "$ARTIFACT_ID"
-          for _ in $(seq 1 12); do
-            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" \
-              --jq ".artifacts[] | select(.id == $ARTIFACT_ID and .expired == false) | .id" | grep -Fxq "$ARTIFACT_ID"; then
-              exit 0
-            fi
-            sleep 5
-          done
-          echo 'Pages artifact metadata is still unavailable' >&2
-          exit 1
-      - uses: actions/deploy-pages@v5.0.1
-        id: deployment
 
   image:
     name: image (${{ inputs.partlabel }}, ${{ inputs.profile }})
-    needs: [packages, uboot, desktop]
+    needs: [slackware, packages, uboot, desktop]
+    if: >-
+      !cancelled() && needs.slackware.result == 'success' &&
+      needs.packages.result == 'success' && needs.uboot.result == 'success' &&
+      (inputs.profile == 'tty' || needs.desktop.result == 'success')
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       PARTLABEL: ${{ inputs.partlabel }}
       PROFILE: ${{ inputs.profile }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: sheng-packages
           path: dist/packages
+      - name: Verify downloaded device packages
+        working-directory: dist/packages
+        run: *verify_packages
       - uses: actions/download-artifact@v4
+        if: inputs.profile != 'tty'
         with:
           name: sheng-desktop-packages
           path: dist/packages-desktop
+      - name: Verify downloaded desktop packages
+        if: inputs.profile != 'tty'
+        working-directory: dist/packages-desktop
+        run: *verify_packages
       - uses: actions/download-artifact@v4
         with:
           name: uboot-${{ inputs.partlabel }}
           path: dist/uboot
+      - name: Verify downloaded U-Boot image
+        working-directory: dist/uboot
+        run: *verify_uboot
       - name: Install image tools
         run: |
           for attempt in 1 2 3 4; do
-            sudo apt-get update -o Acquire::Retries=5
-            if sudo apt-get install -y --no-install-recommends \
-                e2fsprogs android-sdk-libsparse-utils; then
+            if sudo apt-get update -o Acquire::Retries=5 &&
+               sudo apt-get install -y --no-install-recommends \
+                e2fsprogs android-sdk-libsparse-utils gnupg util-linux xz-utils; then
               break
             fi
             if (( attempt == 4 )); then exit 1; fi
@@ -254,87 +361,53 @@ jobs:
             sleep 15
           done
       - name: Restore the Slackware -current package downloads
+        id: slackware-cache
         uses: actions/cache/restore@v4
         with:
           path: .cache/sheng/slackware
-          key: slackware-current-${{ runner.arch }}
+          key: slackware-downloads-v3-${{ runner.arch }}-image-${{ inputs.profile }}-${{ needs.slackware.outputs.manifest-sha256 }}
           restore-keys: |
-            slackware-current-${{ runner.arch }}-
+            slackware-downloads-v3-${{ runner.arch }}-image-${{ inputs.profile }}-
+            slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}
+            slackware-downloads-v3-${{ runner.arch }}-build-
       - name: Build the Slackware Sheng root filesystem
+        id: rootfs
         env:
           SHENG_USERNAME: ${{ inputs.username || 'sheng' }}
-          SHENG_PASSWORD: ${{ inputs.password || 'sheng' }}
+          SHENG_PASSWORD: ${{ secrets.password || 'sheng' }}
+          SHENG_AUTOLOGIN: ${{ inputs.autologin }}
+          SHENG_HOSTNAME: ${{ inputs.hostname }}
+          SHENG_LOCALE: ${{ inputs.locale }}
+          SHENG_SLACKWARE_MANIFEST_SHA256: ${{ needs.slackware.outputs.manifest-sha256 }}
         run: |
-          mkdir -p .cache/sheng/slackware
-          # Loop mounts and chroot need root.
-          sudo -E SHENG_PACKAGE_CACHE="$PWD/.cache/sheng/slackware" \
+          mkdir -p dist/image .cache/sheng/slackware
+          sudo TMPDIR=/tmp SHENG_PACKAGE_CACHE="$PWD/.cache/sheng/slackware" \
+            SHENG_SLACKWARE_MANIFEST_SHA256="$SHENG_SLACKWARE_MANIFEST_SHA256" \
+            SHENG_AUTOLOGIN="$SHENG_AUTOLOGIN" SHENG_HOSTNAME="$SHENG_HOSTNAME" SHENG_LOCALE="$SHENG_LOCALE" \
             bash scripts/build-rootfs dist/image "$PARTLABEL" "$SHENG_USERNAME" "$SHENG_PASSWORD" "$PROFILE"
       - name: Reclaim root-owned build output
-        if: always()
-        run: sudo chown -R "$(id -u):$(id -g)" dist/image .cache/sheng
+        id: reclaim
+        if: ${{ !cancelled() && (steps.rootfs.outcome == 'success' || steps.rootfs.outcome == 'failure') }}
+        run: sudo chown -R "$(id -u):$(id -g)" dist/image .cache/sheng/slackware
       - name: Save the Slackware -current package downloads
-        # Keep the downloaded .t?z set even when the rootfs build fails late.
-        if: always()
+        if: steps.reclaim.outcome == 'success' && steps.slackware-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: .cache/sheng/slackware
-          key: slackware-current-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ steps.slackware-cache.outputs.cache-primary-key }}
       - name: Assemble the flash bundle
+        working-directory: dist/image
         run: |
-          cp "dist/uboot/uboot-$PARTLABEL.img" dist/image/
-          (cd dist/image && sha256sum ./*.img > SHA256SUMS)
+          test -s "rootfs-$PARTLABEL-$PROFILE.img"
+          cp "../uboot/uboot-$PARTLABEL.img" .
+          sha256sum "rootfs-$PARTLABEL-$PROFILE.img" "uboot-$PARTLABEL.img" > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: flash-${{ inputs.partlabel }}-${{ inputs.profile }}
-          path: dist/image/
+          overwrite: true
+          path: |
+            dist/image/rootfs-${{ inputs.partlabel }}-${{ inputs.profile }}.img
+            dist/image/uboot-${{ inputs.partlabel }}.img
+            dist/image/SHA256SUMS
           compression-level: 6
           if-no-files-found: error
-
-
-  # One inline release per successful push/schedule build: no separate
-  # workflow_run job, so the Actions list never grows extra entries.
-  release:
-    if: >-
-      !cancelled() && github.event_name != 'workflow_dispatch' &&
-      github.event_name != 'pull_request' &&
-      needs.image.result == 'success'
-    needs: [image]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: sheng-packages
-          path: release
-      - uses: actions/download-artifact@v4
-        with:
-          name: sheng-desktop-packages
-          path: release
-      - uses: actions/download-artifact@v4
-        with:
-          name: flash-${{ inputs.partlabel }}-${{ inputs.profile }}
-          path: release
-      - name: Checksum the assets
-        run: (cd release && sha256sum ./* > RELEASE_SHA256SUMS)
-      - name: Create the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="sheng-${{ inputs.profile }}-${{ inputs.partlabel }}-$(date -u +%Y%m%d%H%M)"
-          case "${{ inputs.partlabel }}" in
-            linux) layout="dual boot (Android stays on slot A)" ;;
-            userdata) layout="single boot (wipes Android)" ;;
-          esac
-          gh release create "$tag" release/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "Slackware Sheng $tag (${{ inputs.profile }})" \
-            --notes "Slackware AArch64 -current for the Xiaomi Pad 6S Pro (sheng).
-
-          Profile: \`${{ inputs.profile }}\` · Layout: $layout
-
-          * \`uboot-${{ inputs.partlabel }}.img\` + \`rootfs-${{ inputs.partlabel }}-*.img\`: flash with the $layout steps in docs/install.md
-          * \`*_sheng.txz\`: device packages; on-device updates flow through slackpkg+ instead
-
-          Flash instructions: docs/install.md. Rolling updates: docs/updates.md."

@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Sheng keyboard microphone mute indicator
+Exec=/usr/libexec/sheng-micmute
+NoDisplay=true

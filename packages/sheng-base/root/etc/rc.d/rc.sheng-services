@@ -5,34 +5,75 @@ thp=/usr/lib/sheng/xiaomi-sheng-thp
 mipps=/usr/lib/sheng/xiaomi-mipps-auth
 devauth=/usr/bin/xiaomi_devauth
 qtee=/usr/libexec/qteesupplicant
+mipps_pid=/run/sheng-mipps-watch.pid
+
+mipps_watch() {
+  previous=
+  while :; do
+    request=$(stat -c '%y' /run/sheng-mipps-request 2>/dev/null || :)
+    online=$(cat /sys/class/power_supply/qcom-battmgr-usb/online 2>/dev/null || :)
+    current=$online:$request
+    if [ "$online" = 1 ] && [ "$current" != "$previous" ]; then
+      flock -n -E 0 /run/xiaomi-mipps-auth.lock "$mipps" --timeout 4 || :
+    fi
+    previous=$current
+    sleep 1
+  done
+}
+
+mipps_running() {
+  read -r pid < "$mipps_pid" || return 1
+  case $pid in ''|*[!0-9]*) return 1 ;; esac
+  [ "$pid" -gt 1 ] && [ -r "/proc/$pid/cmdline" ] &&
+    tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq 'mipps-watch'
+}
 
 start() {
   if [ -x /sbin/modprobe ] || [ -x /usr/sbin/modprobe ]; then
     modprobe uinput 2>/dev/null
   fi
   if [ -x "$thp" ]; then
-    echo "Starting sheng-thp:  $thp"
-    "$thp" >/dev/null 2>&1 &
+    install -d -m755 /run/xiaomi-sheng-thp
+    if [ ! -s /run/sheng-thp-watch.pid ] || ! kill -0 "$(cat /run/sheng-thp-watch.pid)" 2>/dev/null; then
+      /usr/libexec/sheng-hardware-watch "$thp" >>/var/log/sheng-thp.log 2>&1 &
+      echo "$!" > /run/sheng-thp-watch.pid
+    fi
   fi
-  if [ -x "$mipps" ]; then
-    echo "Starting sheng-mipps-auth:  $mipps"
-    "$mipps" >/dev/null 2>&1 &
+  if [ -x "$mipps" ] && { [ ! -r "$mipps_pid" ] || ! mipps_running; }; then
+    "$0" mipps-watch >/dev/null 2>&1 &
+    printf '%s\n' "$!" > "$mipps_pid"
   fi
-  if [ -x "$qtee" ]; then
-    echo "Starting qteesupplicant:  $qtee"
-    "$qtee" >/dev/null 2>&1 &
+  if [ -x "$qtee" ] && { [ ! -s /run/sheng-qtee-watch.pid ] || ! kill -0 "$(cat /run/sheng-qtee-watch.pid)" 2>/dev/null; }; then
+    /usr/libexec/sheng-hardware-watch /usr/libexec/sheng-qtee >>/var/log/sheng-qtee.log 2>&1 &
+    echo "$!" > /run/sheng-qtee-watch.pid
   fi
-  if [ -x "$devauth" ]; then
-    echo "Starting sheng-devauth:  $devauth"
-    "$devauth" >/dev/null 2>&1 &
+  if [ -x "$devauth" ] && { [ ! -s /run/sheng-devauth-watch.pid ] || ! kill -0 "$(cat /run/sheng-devauth-watch.pid)" 2>/dev/null; }; then
+    /usr/libexec/sheng-hardware-watch /usr/libexec/sheng-devauth >>/var/log/sheng-devauth.log 2>&1 &
+    echo "$!" > /run/sheng-devauth-watch.pid
   fi
 }
 
 stop() {
+  if [ -r "$mipps_pid" ] && mipps_running; then
+    kill "$pid" 2>/dev/null
+  fi
+  rm -f "$mipps_pid"
+  for name in thp devauth qtee; do
+    file=/run/sheng-$name-watch.pid
+    if [ -r "$file" ]; then
+      read -r pid < "$file"
+      case "$pid" in ''|*[!0-9]*) ;; *)
+        if [ "$pid" -gt 1 ] && tr '\000' '\n' < "/proc/$pid/cmdline" 2>/dev/null | grep -Fxq /usr/libexec/sheng-hardware-watch; then
+          kill "$pid" 2>/dev/null || :
+        fi ;;
+      esac
+      rm -f "$file"
+    fi
+  done
   for name in xiaomi_devauth qteesupplicant xiaomi-mipps-auth xiaomi-sheng-thp; do
-    if pid=$(pidof "$name" 2>/dev/null); then
+    if pids=$(pidof "$name" 2>/dev/null); then
       echo "Stopping $name."
-      kill "$pid" 2>/dev/null
+      for pid in $pids; do kill "$pid" 2>/dev/null; done
     fi
   done
 }
@@ -41,5 +82,6 @@ case "$1" in
   start) start ;;
   stop)  stop  ;;
   restart) stop; sleep 1; start ;;
+  mipps-watch) mipps_watch ;;
   *) echo "Usage: $0 start|stop|restart" >&2; exit 1 ;;
 esac

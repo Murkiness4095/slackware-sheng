@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+while [ ! -c /dev/tee0 ]; do sleep 1; done
+if [ ! -e /run/sheng-fpc-sfs-ready ]; then
+    /usr/libexec/fpc-sfs-config
+    touch /run/sheng-fpc-sfs-ready
+fi
+export LD_LIBRARY_PATH=/usr/lib/qtee-listeners
+exec /usr/libexec/qteesupplicant

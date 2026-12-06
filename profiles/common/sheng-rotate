@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Apply the tablet accelerometer orientation to the internal output."""
+
+import json
+import subprocess
+import sys
+
+import dbus
+from dbus.mainloop.glib import DBusGMainLoop
+from gi.repository import GLib
+
+SERVICE = "net.hadess.SensorProxy"
+OBJECT = "/net/hadess/SensorProxy"
+PROPERTIES = "org.freedesktop.DBus.Properties"
+TRANSFORMS = {
+    "normal": "normal",
+    "left-up": "90",
+    "bottom-up": "180",
+    "right-up": "270",
+}
+INTERNAL = ("DSI-", "eDP-", "LVDS-")
+
+
+def main(compositor):
+    DBusGMainLoop(set_as_default=True)
+    bus = dbus.SystemBus()
+    loop = GLib.MainLoop()
+    proxy = bus.get_object(SERVICE, OBJECT, introspect=False, follow_name_owner_changes=True)
+    properties = dbus.Interface(proxy, PROPERTIES)
+    sensor = dbus.Interface(proxy, SERVICE)
+    claimed = False
+    last = None
+
+    def update(orientation):
+        nonlocal last
+        transform = TRANSFORMS.get(str(orientation))
+        if transform is None or transform == last:
+            return
+        try:
+            if compositor == "niri":
+                outputs = json.loads(subprocess.check_output(["niri", "msg", "--json", "outputs"]))
+                command = lambda name: ["niri", "msg", "output", name, "transform", transform]
+            else:
+                entries = json.loads(subprocess.check_output(["wlr-randr", "--json"]))
+                outputs = {entry["name"]: entry for entry in entries if entry.get("enabled")}
+                command = lambda name: ["wlr-randr", "--output", name, "--transform", transform]
+            for name in outputs:
+                if name.startswith(INTERNAL):
+                    subprocess.run(command(name), check=True)
+                    last = transform
+                    break
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError) as error:
+            print(f"sheng-rotate: {error}", file=sys.stderr)
+
+    def changed(interface, values, _invalidated):
+        if interface == SERVICE and "AccelerometerOrientation" in values:
+            update(values["AccelerometerOrientation"])
+
+    def refresh():
+        nonlocal claimed
+        try:
+            if not claimed and properties.Get(SERVICE, "HasAccelerometer", timeout=2):
+                sensor.ClaimAccelerometer(timeout=2)
+                claimed = True
+            if claimed:
+                update(properties.Get(SERVICE, "AccelerometerOrientation", timeout=2))
+        except dbus.DBusException:
+            claimed = False
+        return True
+
+    def owner_changed(_owner):
+        nonlocal claimed, last
+        claimed, last = False, None
+
+    bus.add_signal_receiver(changed, signal_name="PropertiesChanged",
+                            dbus_interface=PROPERTIES, bus_name=SERVICE, path=OBJECT)
+    bus.watch_name_owner(SERVICE, owner_changed)
+    GLib.timeout_add_seconds(3, refresh)
+    refresh()
+    loop.run()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1] not in ("niri", "umbriel"):
+        raise SystemExit("Usage: sheng-rotate niri|umbriel")
+    main(sys.argv[1])

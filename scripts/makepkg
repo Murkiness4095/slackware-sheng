@@ -13,8 +13,18 @@ name=$2 version=$3 arch=$4 build=$5 tag=${6:-}
     exit 1
 }
 
+# Slackware splits package names from the right at the last three hyphens.
+version=${version//-/_}
+[[ $arch != any ]] || arch=noarch
+if [[ ! $name =~ ^[[:alnum:]_.+-]+$ || ! $version =~ ^[[:alnum:]_.+]+$ ||
+      ! $arch =~ ^[[:alnum:]_]+$ || ! $build =~ ^[0-9]+$ || ! $tag =~ ^[[:alnum:]_]*$ ]]; then
+    printf 'makepkg: invalid package name, version, architecture, build or tag\n' >&2
+    exit 1
+fi
+
 archive=$name-$version-$arch-$build${tag:+_$tag}.txz
 tar -C "$payload" \
     --sort=name --owner=0 --group=0 --numeric-owner \
-    --exclude='install/slack-desc' -cf - . | xz -9 >"$archive"
+    --transform='flags=rh;s,^\./\(.*\),\1,' \
+    -cf - . | xz -9 >"$archive"
 printf '%s\n' "$PWD/$archive"

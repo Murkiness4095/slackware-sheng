@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# package-metadata PACKAGES_DIR
+set -euo pipefail
+export LC_ALL=C
+
+cd "${1:?usage: package-metadata PACKAGES_DIR}"
+shopt -s nullglob
+packages=(./*.txz)
+if (( ${#packages[@]} == 0 )); then
+    printf 'package-metadata: no .txz packages\n' >&2
+    exit 1
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+for package in "${packages[@]}"; do
+    file=${package#./}
+    name=${file%.txz}
+    for field in build arch version; do name=${name%-*}; done
+    size=$(xz --robot --list -- "$package" | awk -F '\t' '$1 == "file" { print $5 }')
+    compressed=$(stat -c%s "$package")
+    desc=$(tar -xOf "$package" install/slack-desc)
+    {
+        printf 'PACKAGE NAME:  %s\n' "$file"
+        printf 'PACKAGE LOCATION:  .\n'
+        printf 'PACKAGE SIZE (compressed):  %s K\n' "$(( (compressed + 1023) / 1024 ))"
+        printf 'PACKAGE SIZE (uncompressed):  %s K\n' "$(( (size + 1023) / 1024 ))"
+        printf 'PACKAGE DESCRIPTION:\n'
+        printf '%s\n' "$desc" | awk -v prefix="$name:" 'index($0, prefix) == 1 { print; found=1 } END { exit !found }'
+        printf '\n'
+    } >>"$work/PACKAGES.TXT"
+done
+mv "$work/PACKAGES.TXT" PACKAGES.TXT
+sha256sum -- "${packages[@]}" ./PACKAGES.TXT >"$work/SHA256SUMS"
+mv "$work/SHA256SUMS" SHA256SUMS

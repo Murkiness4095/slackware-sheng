@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+project=$(cd "$(dirname "$0")/.." && pwd)
+source "$project/board/image-sources"
+source "$project/scripts/slackware-bootstrap"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cat >"$work/manifest" <<'EOF'
+0123456789abcdef0123456789abcdef  ./slackware/a/kernel_armv8-7.3.7-aarch64-1.txz
+0123456789abcdef0123456789abcdef  ./slackware/a/kernel-firmware-20261130-noarch-1.txz
+0123456789abcdef0123456789abcdef  ./slackware/a/aaa_base-16.0-aarch64-2.txz
+0123456789abcdef0123456789abcdef  ./slackware/a/pkgtools-16.0-noarch-4.txz
+0123456789abcdef0123456789abcdef  ./slackware/a/pkgtools-16.0-noarch-4.txz.asc
+0123456789abcdef0123456789abcdef  ./slackware/d/kernel-headers-7.3.7-aarch64-1.txz
+EOF
+[[ $(package_name linux-sheng-7.3.6-aarch64-1_sheng.txz) == linux-sheng ]]
+[[ $(select_series "$work/manifest" a | wc -l) == 3 ]]
+[[ $(select_series "$work/manifest" a pkgtools) == *pkgtools-16.0-noarch-4.txz ]]
+if select_series "$work/manifest" a missing; then exit 1; fi
+[[ $(select_series "$work/manifest" d) == *kernel-headers-7.3.7-aarch64-1.txz ]]
+if select_series "$work/manifest" x; then exit 1; fi
+printf 'valid test package\n' >"$work/source"
+printf 'stale cache\n' >"$work/cached"
+md5=$(md5sum "$work/source"); md5=${md5%% *}
+fetch_checked_package "file://$work/source" "$work/downloaded" "$md5" "$work/cached"
+cmp "$work/source" "$work/downloaded"
+cmp "$work/source" "$work/cached"
+fetch_checked_package 'file:///nonexistent' "$work/reused" "$md5" "$work/cached"
+cmp "$work/source" "$work/reused"
+if fetch_checked_package "file://$work/source" "$work/bad" 00000000000000000000000000000000 "$work/bad-cache"; then exit 1; fi
+[[ ! -e $work/bad-cache ]]
+printf 'Slackware bootstrap tests passed\n'

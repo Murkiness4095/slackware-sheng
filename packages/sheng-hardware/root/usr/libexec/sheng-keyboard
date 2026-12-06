@@ -1,0 +1,6 @@
+#!/bin/sh
+while [ ! -f /etc/sheng/enable-keyboard-fold-disable ] ||
+      [ "$(cat /sys/class/misc/nanosic_hinge/keyboard_attached 2>/dev/null)" != 1 ]; do
+    sleep 2
+done
+exec /usr/libexec/xiaomi-sheng-keyboard-helper --angle

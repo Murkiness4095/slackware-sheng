@@ -1,0 +1,20 @@
+[general]
+autostart = ["/usr/libexec/sheng-session-bus", "noctalia", "fcitx5 -d", "pipewire-start", "/usr/libexec/sheng-rotate umbriel"]
+
+[output.DSI-1]
+mode = "3048x2032@120"
+
+[keybinds]
+"Mod+Return" = { action = "spawn kitty", repeat = false }
+"Mod+D" = "spawn fuzzel"
+"Mod+Q" = { action = "window-close", repeat = false }
+"Mod+Escape" = "session-quit"
+"Mod+Left" = "window-focus-left"
+"Mod+Right" = "window-focus-right"
+"Mod+Up" = "window-focus-up"
+"Mod+Down" = "window-focus-down"
+"XF86AudioRaiseVolume" = { action = "spawn noctalia msg volume-up", allow_when_locked = true }
+"XF86AudioLowerVolume" = { action = "spawn noctalia msg volume-down", allow_when_locked = true }
+"XF86AudioMute" = { action = "spawn noctalia msg volume-mute", allow_when_locked = true, repeat = false }
+"XF86MonBrightnessUp" = { action = "spawn noctalia msg brightness-up", allow_when_locked = true }
+"XF86MonBrightnessDown" = { action = "spawn noctalia msg brightness-down", allow_when_locked = true }

@@ -5,39 +5,14 @@
 # repository carries is consumed from there; only the remainder is built
 # from pinned source.
 
-# Third-party Slackware AArch64 binary repositories (lngn.net, rolling
-# with slackwareaarch64-current). Package names are pinned; integrity is
-# checked against the repository's live CHECKSUMS.md5 at fetch time.
+# Resolve package names against each rolling repository's current manifest.
 lngn_base=https://slackware.lngn.net/pub/aarch64/slackwareaarch64-current
-lngn_repos=(niriwm noctalia hyprwm dux)
-lngn_common_packages=(
-    # The Noctalia shell set both compositors share.
-    # From hyprwm: the terminal. From dux: the login manager.
-    kitty-0.51.1-aarch64-3_lngn.txz
-    greetd-0.10.3-aarch64-2_lngn.txz
-    luciole-1.0.0-aarch64-1_lngn.txz
-    fuzzel-1.15.0-aarch64-1_lngn.txz
-    fcft-3.3.3-aarch64-1_lngn.txz
-    sdbus-cpp-2.4.0-aarch64-1_lngn.txz
-    tomlplusplus-3.5.1-aarch64-1_lngn.txz
-    md4c-0.6.0-aarch64-1_lngn.txz
-    jsoncpp-1.9.8-aarch64-1_lngn.txz
-    wl-clipboard-2.3.0-aarch64-1_lngn.txz
-    cliphist-0.7.0-aarch64-1_lngn.txz
-    brightnessctl-0.5.1-aarch64-1_lngn.txz
-    inter-font-4.1-noarch-1_lngn.txz
-    material-design-icons-b2c0f61git-noarch-1_lngn.txz
-)
-
-lngn_niri_packages=(
-    niri-26.04-aarch64-2_lngn.txz
-    xwayland-satellite-0.8.3-aarch64-1_lngn.txz
-)
-
-lngn_umbriel_packages=(
-    umbriel-0.1.0_b8f4704-aarch64-1_lngn.txz
-    xdg-desktop-portal-umbriel-0.1.0_12a0bdc-aarch64-1_lngn.txz
-)
+lngn_key_sha256=b017bed10cca23a272df6eaea98b893765f2e5087976b20450abb0a5396c1f0a
+lngn_niri_common=(fuzzel fcft jsoncpp)
+lngn_noctalia_common=(noctalia noctalia-greeter luciole md4c sdbus-cpp tomlplusplus
+    wl-clipboard cliphist brightnessctl inter-font material-design-icons cava)
+lngn_niri_packages=(niri xwayland-satellite libdisplay-info-compat)
+lngn_umbriel_packages=(umbriel xdg-desktop-portal-umbriel)
 
 # Built in a Slackware -current chroot because neither the tree nor the
 # third-party repositories carry them: the Rime input stack.
@@ -50,9 +25,13 @@ fcitx5_rime_ref=5.1.17
 fcitx5_rime_sha=79ba2e606e0d2ef5ed4f39c73d39631df68b6e7b7be4bcfe4b40c3be96f37a4c
 fcitx5_rime_version=5.1.17
 
-rime_data_ref=brise-0.38
-rime_data_sha=b062b5ced7dd39a19475e13eb0a40f29e5c51e5846fd5770fedb37395ecdec7a
-rime_data_version=0.38
+rime_data_version=20261206
+rime_schema_sources=(
+    'rime-prelude cdda3e9a58eb8e980004c69daecd7692df48c02b fc01cb5e085ca0c1acad6686194c74b99c29f47ba167fa1c788f4c70ddd81a62'
+    'rime-essay d95eeae056df429ecf993038c325a216f0b28c5b 19a0f5ec89cf751daecf06d703a9019769382d53706b987f1fd9fed9abfe3575'
+    'rime-stroke 1e8fff9b9494ddec23b0cbc526bcfd8171a6fd48 1347a57ab4cf269be9b1c49ce50facfe60617207f2780604fe82914070da8a80'
+    'rime-luna-pinyin 84685a7e7793e43278ca29368977b79d74d37a03 10bb621d43b6d979101e790163b8648aa7f2d71e7b06b0de2777cfc9b939bac1'
+)
 
 opencc_ref=ver.1.4.2
 opencc_sha=8e5f5cf7fe195bd9b9be851adc9738c1ef7dc5c24441dd5878a56db4087a9a70

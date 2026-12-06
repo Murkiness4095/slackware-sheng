@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=net.reactivated.Fprint
+Exec=/usr/libexec/sheng-fprintd
+User=root

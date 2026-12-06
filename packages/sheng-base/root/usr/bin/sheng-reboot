@@ -13,7 +13,8 @@ set -eu
 if [ "$#" -ne 1 ]; then exec /sbin/reboot "$@"; fi
 case "$1" in
     bootloader|recovery) target=$1 ;;
-    *) exec /sbin/reboot "$@" ;;
+    -*|'') exec /sbin/reboot "$@" ;;
+    *) printf 'sheng-reboot: unsupported target: %s\n' "$1" >&2; exit 1 ;;
 esac
 
 dt=/sys/firmware/devicetree/base
@@ -21,6 +22,12 @@ node=$dt/reboot-mode
 driver=/sys/bus/platform/drivers/nvmem-reboot-mode
 if [ "$(id -u)" -ne 0 ]; then
     printf 'sheng-reboot: run this command with sudo.\n' >&2
+    exit 1
+fi
+if [ ! -x /usr/libexec/sheng-restart2 ] ||
+    ! grep -Fqx '  # Sheng late targeted reboot' /etc/rc.d/rc.6 ||
+    grep -q '^# Sheng targeted reboot (bootloader/recovery)' /etc/rc.d/rc.local_shutdown 2>/dev/null; then
+    printf 'sheng-reboot: the late shutdown hook is unavailable.\n' >&2
     exit 1
 fi
 
@@ -44,5 +51,11 @@ if ! (umask 077; mkdir "$state"); then
     printf 'sheng-reboot: a targeted reboot is already pending.\n' >&2
     exit 1
 fi
-printf '%s\n' "$target" > "$state/target"
-exec /sbin/reboot
+if printf '%s\n' "$target" > "$state/target" && /sbin/reboot; then
+    exit 0
+else
+    status=$?
+    rm -f "$state/target"
+    rmdir "$state"
+    exit "$status"
+fi

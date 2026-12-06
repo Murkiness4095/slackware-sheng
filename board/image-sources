@@ -1,24 +1,14 @@
 # Slackware AArch64 base system.
-#
-# Slackware ARM's AArch64 tree is a rolling "-current" suite: point the
-# mirror at any official mirror, the installer checks the downloaded
-# CHECKSUMS.md5 before using a single package from it.
-slackware_mirror=${SLACKWARE_MIRROR:-http://ftp.arm.slackware.com/slackwarearm}
+# Use a verified rolling AArch64 tree, not an unverified HTTP mirror.
+slackware_mirror=${SLACKWARE_MIRROR:-https://slackware.uk/slackwarearm}
 slackware_suite=slackwareaarch64-current
 slackware_series="a ap d l n"
-
-# Recorded for the manifest cache key, not used to fetch a frozen tree.
-slackware_manifest_sha256=3cfb7f2f703ce116e70a412754b7c4577b192b50ab330ec95b2f5669bae1b259
+slackware_key_sha256=52a380dd4e206cb0b69d504f6ac36671e2758b4260494e721b2fef99cfd68034
 
 # Board firmware. Same source as debian-sheng/void-sheng.
 firmware_commit=053da477a5c338ac28d7c1c869e8c3ff7ca24d11
 firmware_sha=89d297041dccb37cd5d3c992dd0e5e75b12cdb6c6753d4b21f789dd21eb59dbe
 
-# Packages that must never come from the Slackware tree: the Sheng
-# kernel, its modules and the firmware set are built by this repository.
-slackware_skip=(
-    kernel_armv8
-    kernel-firmware
-    kernel-headers
-    kernel-source
-)
+# Stock kernel images must not replace the board kernel. Keep the Linux
+# userspace headers and the general firmware collection.
+slackware_skip=(kernel_armv8 kernel-source)

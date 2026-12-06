@@ -1,72 +1,19 @@
-# 滚动更新
+# 手动升级和内核回退
 
-Slackware Sheng 的“滚动”和 Arch/Void 手机移植同构：设备专属仓库是
-slackpkg 的一个**第三方源**，所有升级走同一条 `slackpkg` 通道。
+[项目首页](../README.md) · [English](updates.en.md)
 
-1. **基础系统**：Slackware AArch64 官方 `-current` 树。
-   `/etc/slackpkg/mirrors` 已指向镜像，`/etc/slackpkg/blacklist` 拉黑了
-   `kernel_armv8`、`kernel-firmware`、`kernel-headers`、`kernel-source`
-   ——这四个由本仓库的 `linux-sheng` / `sheng-firmware` 包接管，
-   `slackpkg` 永远不会碰它们。
-2. **设备包**：本仓库的 `*_sheng.txz`，由 `slackpkg+`
-   （`/etc/slackpkg/slackpkgplus.conf`）挂进 slackpkg：
-   源名 `sheng`，镜像 `https://murkiness4095.github.io/slackware-sheng/`
-   （GitHub Pages，CI 自动发布），`PKGS_PRIORITY=( sheng )` 保证
-   设备包永远优先于同名基础包。
+本项目不提供自动更新、设备软件源或 GitHub Releases。基础系统仍使用 Slackware 原生 pkgtools；镜像中配置了官方 `-current` 镜像，官方包签名检查未关闭。上游 `-current` 没有依赖解析，升级前请先读 [ChangeLog](https://slackware.uk/slackwarearm/slackwareaarch64-current/ChangeLog.txt) 并备份。
 
-## 日常更新
+## 内核升级
 
-root 执行：
+从与当前系统兼容的 Actions 构建中下载设备软件包。在解包目录校验并安装指定版本的包：
 
 ```sh
-sheng-update
+sha256sum -c SHA256SUMS
+sudo upgradepkg ./linux-sheng-<版本>-aarch64-<构建号>_sheng.txz
+sudo sheng-boot install
 ```
 
-等价于批处理模式的 `slackpkg update && install-new && upgrade-all`，
-两条源一起滚，不需要手工再跑 upgradepkg。
+`sheng-boot install` 更新 `/boot/extlinux/extlinux.conf` 和 U-Boot 菜单，并保留旧内核、DTB 和模块。先确认命令成功，再重启；用 `uname -r` 核对新内核成功启动后运行 `sudo sheng-boot confirm`。
 
-
-## 内核更新与回退
-
-`linux-sheng` 的 `doinst.sh` 调用 `sheng-boot install`，它：
-
-- 把新内核的 `Image`/`sheng.dtb` 放进 `/boot/sheng/<release>/`
-  （旧版本原样保留）；
-- 模块装进 `/lib/modules/<release>/`；
-- 重写 `/boot/extlinux/extlinux.conf`：`current` 指向新内核，
-  `previous` 保留上一代。
-
-所以新内核启动失败时：
-
-1. 开机时长按音量键进入 U-Boot bootmenu，选
-   `Slackware Sheng fallback <版本>`；
-2. 进系统后：
-
-```sh
-sheng-boot rollback    # 把 previous 设为默认
-sheng-boot confirm     # （新内核正常时）确认当前默认内核
-```
-
-`confirm` 之后，下一次内核更新才会把当前内核挪进 `previous`；
-未确认的内核不会被自动清理出 boot 菜单，避免“升级→自动删旧→起不来”。
-
-## CI 侧的滚动
-
-- 仓库每周三自动全量重建（schedule 触发），rootfs 直接吃 Slackware
-  `-current` 的最新包；
-- 设备包只在 `board/kernel-sources` / `board/device-sources` 的版本锁定
-  变化时重建（CI cache 按这两个文件哈希），保证复现性；
-- 设备源由两条流水线的 `mirror` job 自动发布到 GitHub Pages
-  （`https://murkiness4095.github.io/slackware-sheng/`），Release 只承担
-  可刷镜像和离线包备份，不再作为更新源；
-- 需要发布可刷镜像时：手动触发 `Build Slackware Sheng (dual boot)` 或
-  `Build Slackware Sheng (single boot)` 并勾选 `publish_release`，
-
-## 风险须知
-
-Slackware `-current` 没有依赖解析，glibc/gcc 级别的大更新偶发破坏。
-建议：
-
-- 升级前看一眼[上游 ChangeLog](http://ftp.arm.slackware.com/slackwarearm/slackwareaarch64-current/ChangeLog.txt)；
-- 重要节点先备份 rootfs（`dd` 出 `linux` 分区即可）；
-- `-current` 出问题时，rootfs 镜像永远可以从 Releases 重新刷回。
+如果新内核无法启动，在 U-Boot 菜单选择 `Slackware Sheng fallback`。进入系统后用 `sudo sheng-boot rollback` 将旧内核设为默认；准备再试新内核时可执行 `sudo sheng-boot retry`。初始镜像只有一代内核，首次更换内核后才有回退项。

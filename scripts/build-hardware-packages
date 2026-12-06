@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# Build device-specific hardware packages using an existing native Slackware chroot.
+set -euo pipefail
+
+[[ $# == 2 ]] || { echo 'usage: build-hardware-packages ROOT OUTPUT_DIR' >&2; exit 1; }
+project=$(cd "$(dirname "$0")/.." && pwd)
+source "$project/board/hardware-sources"
+source "$project/board/device-sources"
+source "$project/scripts/download"
+root=$(realpath "$1")
+out=$(realpath -m "$2")
+assets=$project/packages/sheng-hardware
+[[ $EUID == 0 && $(uname -m) == aarch64 ]] || {
+    echo 'build-hardware-packages requires root on AArch64' >&2; exit 1;
+}
+[[ -x $root/sbin/installpkg && -d $root/tmp ]] || { echo 'Expected a bootstrapped Slackware root' >&2; exit 1; }
+mkdir -p "$out"
+work=$(mktemp -d "$root/tmp/sheng-hardware.XXXXXXXX")
+# Use chroot-relative paths in build commands, including when ROOT is /.
+build=/tmp/${work##*/}
+trap 'rm -rf -- "$work"' EXIT
+jobs=${JOBS:-$(nproc)}
+target() { chroot "$root" /usr/bin/env -i HOME=/root LANG=C PATH=/usr/bin:/usr/sbin:/bin:/sbin "$@"; }
+in_source() {
+    local name=$1; shift
+    target /bin/sh -ec 'cd "$1"; shift; exec "$@"' sh "$build/$name" "$@"
+}
+unpack() {
+    local name=$1 url=$2 sha=$3
+    download "$url" "$work/$name.tarball" "$sha"
+    mkdir "$work/$name"
+    tar -xf "$work/$name.tarball" --strip-components=1 -C "$work/$name"
+}
+pack() {
+    local name=$1 version=$2 payload=$3 description=$4 archive
+    mkdir -p "$payload/install"
+    {
+        printf '%s: %s\n' "$name" "$description"
+        for _ in {1..10}; do printf '%s:\n' "$name"; done
+    } >"$payload/install/slack-desc"
+    archive=$(cd "$work" && "$project/scripts/makepkg" "$payload" "$name" "$version" aarch64 1 sheng)
+    archives+=("$archive")
+}
+meson_stage() {
+    local name=$1; shift
+    in_source "$name" meson setup build --prefix=/usr --libdir=lib64 --libexecdir=libexec --buildtype=release "$@"
+    in_source "$name" meson compile -C build -j "$jobs"
+    in_source "$name" env DESTDIR="$build/$name/pkg" meson install -C build --no-rebuild
+}
+
+# libssc (and its QMI/protobuf-c dependencies) is already installed by build-packages.
+for module in yaml-0.1 libssc glib-2.0 gobject-2.0 gio-2.0 gudev-1.0 polkit-gobject-1 gusb pixman-1; do
+    target pkg-config --exists "$module" || { echo "Missing build dependency: $module" >&2; exit 1; }
+done
+for cmd in autoconf automake libtool make meson ninja cc c++ patchelf python3; do
+    target sh -ec 'command -v "$1" >/dev/null' sh "$cmd"
+done
+qmake=/usr/lib64/qt6/bin/qmake
+target test -x "$qmake"
+target test -x /usr/libexec/fprintd
+
+stage=$work/hardware-pkg
+mkdir "$stage"
+cp -a "$assets/root/." "$stage/"
+archives=()
+
+# FastRPC listener + writable SSC registry, using the Void/Gentoo private layout.
+unpack fastrpc "$fastrpc_url" "$fastrpc_sha"
+in_source fastrpc autoreconf -fi
+in_source fastrpc ./configure --prefix=/usr --libdir=/usr/lib64 --with-config-base-dir=/var/lib/sheng-sensors
+in_source fastrpc make -j "$jobs"
+in_source fastrpc make install DESTDIR="$build/fastrpc/pkg"
+fast=$work/fastrpc/pkg/usr
+install -Dm755 "$fast/bin/adsprpcd" "$stage/usr/lib/sheng-sensors/adsprpcd"
+for lib in libadsp_default_listener libadsprpc; do
+    install -Dm755 "$(readlink -f "$fast/lib64/$lib.so.1")" "$stage/usr/lib/sheng-sensors/$lib.so.1"
+done
+unpack registry "$registry_url" "$registry_sha"
+install -d "$stage/usr/share/sheng/sensors"
+cp -a "$work/registry/usr/share/qcom/." "$stage/usr/share/sheng/sensors/"
+sed -i 's|/usr/share/qcom|/var/lib/sheng-sensors|g' \
+    "$stage/usr/share/sheng/sensors/sm8550/Xiaomi/sheng/vendor/etc/sensors/sns_reg_config"
+
+unpack sensor-proxy "$sensor_proxy_url" "$sensor_proxy_sha"
+patch -d "$work/sensor-proxy" -p1 < "$assets/patches/0104-sheng-discovery-3.9.patch"
+meson_stage sensor-proxy -Dssc-support=enabled -Dtests=false -Dgtk-tests=false \
+    -Dsystemdsystemunitdir=/usr/lib/systemd/system -Dudevrulesdir=/usr/lib/udev/rules.d
+rm -rf "$work/sensor-proxy/pkg/usr/lib/systemd"
+cp -a "$work/sensor-proxy/pkg/." "$stage/"
+
+unpack keyboard "$keyboard_url" "$keyboard_sha"
+in_source keyboard make -j "$jobs"
+install -Dm755 "$work/keyboard/build/xiaomi-sheng-keyboard-helper" "$stage/usr/libexec/xiaomi-sheng-keyboard-helper"
+
+unpack charger "$charger_url" "$charger_sha"
+# The existing sheng-mipps-auth package uses a private /usr/lib/sheng path.
+sed -i 's|/usr/libexec/xiaomi-mipps-auth|/usr/lib/sheng/xiaomi-mipps-auth|g' "$work/charger/xiaomi-charger-mode"
+install -Dm755 "$work/charger/xiaomi-charger-mode" "$stage/usr/libexec/xiaomi-charger-mode"
+target python3 -m py_compile "$build/hardware-pkg/usr/libexec/xiaomi-charger-mode"
+rm -rf "$stage/usr/libexec/__pycache__"
+
+# Distribution fprintd and libfprint stay installed. Only fprintd uses this FPC driver.
+unpack fingerprint "https://codeload.github.com/ianchb/xiaomi-sheng-fingerprint/tar.gz/$qtee_commit" "$qtee_sha"
+download "$libfprint_url" "$work/libfprint.tar.xz" "$libfprint_sha"
+in_source fingerprint sha256sum -c prebuilt/aarch64/SHA256SUMS
+in_source fingerprint sh scripts/build-backend.sh "$build/fpc-backend"
+in_source fingerprint env LIBFPRINT_TARBALL="$build/libfprint.tar.xz" LD_LIBRARY_PATH="$build/fpc-backend" \
+    sh scripts/build-libfprint.sh "$build/fpc-backend" "$build/fpc-libfprint"
+fpdir=$stage/usr/lib/xiaomi-sheng-fingerprint
+install -Dm755 "$work/fpc-libfprint/libfprint-2.so.2.0.0" "$fpdir/libfprint-2.so.2.0.0"
+install -m755 "$work/fpc-backend/libfpc1553-qtee.so" "$fpdir/"
+ln -s libfprint-2.so.2.0.0 "$fpdir/libfprint-2.so.2"
+# Check the actual installed fprintd against the private library (upstream tested 1.94.5).
+ldd_output=$(target env LD_LIBRARY_PATH="$build/hardware-pkg/usr/lib/xiaomi-sheng-fingerprint" ldd -r /usr/libexec/fprintd)
+printf '%s\n' "$ldd_output"
+[[ $ldd_output == *"$build/hardware-pkg/usr/lib/xiaomi-sheng-fingerprint/libfprint-2.so.2"* && \
+    $ldd_output != *'not found'* && $ldd_output != *'undefined symbol'* ]] || {
+    echo 'fprintd cannot link to the private Sheng libfprint' >&2; exit 1;
+}
+install -Dm644 "$work/fingerprint/packaging/debian/copyright" "$stage/usr/doc/sheng-hardware/fingerprint-copyright"
+install -Dm644 "$work/fingerprint/README.md" "$stage/usr/doc/sheng-hardware/fingerprint-README"
+
+install -d "$stage/usr/lib/firmware/ath12k/WCN7850/hw2.0"
+ln -s /mnt/sheng-persist/kiwi_v2/wlan_mac.bin "$stage/usr/lib/firmware/ath12k/WCN7850/hw2.0/wlan_mac.bin"
+install -Dm644 "$assets/DEPENDENCIES" "$stage/usr/doc/sheng-hardware/DEPENDENCIES"
+pack sheng-hardware 1.0 "$stage" 'Sheng sensors, keyboard, charging, fingerprint and WLAN'
+
+# Qt6 pen UI is packaged separately so a tty image does not need to run it.
+unpack pen "$pen_url" "$pen_sha"
+in_source pen "$qmake" xiaomi-pen-status.pro
+in_source pen make -j "$jobs"
+pen_stage=$work/pen/pkg
+install -Dm755 "$work/pen/xiaomi-pen-status" "$pen_stage/usr/bin/xiaomi-pen-status"
+install -Dm644 "$work/pen/xiaomi-pen-status.desktop" "$pen_stage/usr/share/applications/xiaomi-pen-status.desktop"
+install -Dm644 "$work/pen/xiaomi-pen-status.svg" "$pen_stage/usr/share/icons/hicolor/scalable/apps/xiaomi-pen-status.svg"
+pack xiaomi-pen-status "$pen_version" "$pen_stage" 'Xiaomi Focus Pen status and pairing utility'
+
+unpack qbootctl "$qbootctl_url" "$qbootctl_sha"
+mkdir -p "$work/qbootctl/scsi"
+download "$ufs_header_url" "$work/qbootctl/scsi/scsi_bsg_ufs.h" "$ufs_header_sha"
+meson_stage qbootctl "-Dc_args=-I$build/qbootctl"
+install -Dm644 "$work/qbootctl/LICENSE" "$work/qbootctl/pkg/usr/doc/qbootctl-$qbootctl_version/LICENSE"
+pack qbootctl "$qbootctl_version" "$work/qbootctl/pkg" 'Qualcomm A/B slot management utility'
+
+# Publish only after every package builds; caller installs with slackware_install.
+for archive in "${archives[@]}"; do
+    cp -- "$archive" "$out/"
+    printf 'built %s\n' "${archive##*/}"
+done

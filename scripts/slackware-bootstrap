@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Shared bootstrap for the image and the native Slackware build environment.
+
+package_name() {
+    local name=${1##*/}
+    name=${name%.*}
+    name=${name%-*}; name=${name%-*}; name=${name%-*}
+    printf '%s\n' "$name"
+}
+
+select_series() {
+    local manifest=$1 series=$2 md5 path name skip wanted=${3:-}
+    local -a selected=()
+    while read -r md5 path; do
+        [[ $md5 =~ ^[[:xdigit:]]{32}$ && $path == ./slackware/"$series"/*.txz ]] || continue
+        name=$(package_name "$path")
+        [[ -z $wanted || $name == "$wanted" ]] || continue
+        for skip in "${slackware_skip[@]}"; do
+            [[ $name == "$skip" ]] && continue 2
+        done
+        selected+=("$md5 $path")
+    done <"$manifest"
+    if (( ${#selected[@]} == 0 )); then
+        printf 'No Slackware packages found in series %s\n' "$series" >&2
+        return 1
+    fi
+    printf '%s\n' "${selected[@]}"
+}
+
+fetch_checked_package() {
+    local url=$1 file=$2 md5=$3 cache_file=${4:-}
+    mkdir -p "${file%/*}"
+    if [[ -n $cache_file && -f $cache_file ]] &&
+        printf '%s  %s\n' "$md5" "$cache_file" | md5sum -c --status; then
+        cp -- "$cache_file" "$file"
+    else
+        curl -fsSL --retry 3 -o "$file" "$url"
+        if [[ -n $cache_file ]]; then
+            printf '%s  %s\n' "$md5" "$file" | md5sum -c --status || return 1
+            mkdir -p "${cache_file%/*}"
+            cp -- "$file" "$cache_file"
+        fi
+    fi
+    printf '%s  %s\n' "$md5" "$file" | md5sum -c --status || {
+        printf 'Checksum mismatch: %s\n' "$url" >&2
+        return 1
+    }
+}
+
+slackware_install() {
+    local root=$1; shift
+    local package filename
+    for package in "$@"; do
+        filename=${package##*/}
+        install -d "$root/tmp/sheng-packages"
+        cp -- "$package" "$root/tmp/sheng-packages/$filename"
+        chroot "$root" /sbin/installpkg "/tmp/sheng-packages/$filename"
+        test -s "$root/var/lib/pkgtools/packages/${filename%.txz}"
+        rm -f -- "$root/tmp/sheng-packages/$filename"
+    done
+    chroot "$root" /sbin/ldconfig
+}
+
+bootstrap_slackware() {
+    local root=$1 series_list=$2
+    local suite_url=${slackware_mirror%/}/$slackware_suite
+    local manifest=$work/CHECKSUMS.md5
+    local series entry md5 path file pkgtools= cache_file selection
+    local -a archives=()
+    curl -fsSL --retry 3 -o "$manifest" "$suite_url/CHECKSUMS.md5"
+    curl -fsSL --retry 3 -o "$manifest.asc" "$suite_url/CHECKSUMS.md5.asc"
+    curl -fsSL --retry 3 -o "$work/GPG-KEY" "$suite_url/GPG-KEY"
+    printf '%s  %s\n' "$slackware_key_sha256" "$work/GPG-KEY" | sha256sum -c -
+    install -d -m700 "$work/gnupg"
+    gpg --batch --homedir "$work/gnupg" --import "$work/GPG-KEY"
+    gpg --batch --homedir "$work/gnupg" --verify "$manifest.asc" "$manifest"
+    if [[ -n ${SHENG_SLACKWARE_MANIFEST_SHA256:-} ]]; then
+        printf '%s  %s\n' "$SHENG_SLACKWARE_MANIFEST_SHA256" "$manifest" | sha256sum -c -
+    fi
+    printf 'Slackware manifest: %s\n' "$(sha256sum "$manifest")"
+    for series in $series_list; do
+        selection=${series%%:*}
+        if [[ $series == *:* ]]; then
+            select_series "$manifest" "$selection" "${series#*:}" >"$work/series-$series"
+        else
+            select_series "$manifest" "$series" >"$work/series-$series"
+        fi
+        while IFS= read -r entry; do
+            md5=${entry%% *}; path=${entry#* }
+            file=$work/packages/${path#./slackware/}
+            cache_file=
+            [[ -z ${SHENG_PACKAGE_CACHE:-} ]] || cache_file=$SHENG_PACKAGE_CACHE/${path#./slackware/}
+            fetch_checked_package "$suite_url/${path#./}" "$file" "$md5" "$cache_file"
+            archives+=("$file")
+            if [[ $(package_name "$file") == pkgtools ]]; then pkgtools=$file; fi
+        done <"$work/series-$series"
+    done
+    [[ -n $pkgtools ]] || { echo 'pkgtools missing from base series' >&2; return 1; }
+    tar -xOf "$pkgtools" sbin/installpkg >"$work/installpkg"
+    printf 'Installing %d packages using Slackware pkgtools\n' "${#archives[@]}"
+    (cd "$work" && TERM=dumb INSTLOCKDIR="$work/pkgtools-lock" /bin/bash "$work/installpkg" --root "$root" --terse "${archives[@]}")
+    for file in "${archives[@]}"; do
+        test -s "$root/var/lib/pkgtools/packages/$(basename "$file" .txz)" || return 1
+    done
+    if [[ -n ${SHENG_PACKAGE_CACHE:-} ]]; then
+        for series in $series_list; do
+            [[ $series != *:* ]] || continue
+            [[ -d $SHENG_PACKAGE_CACHE/$series ]] || continue
+            for file in "$SHENG_PACKAGE_CACHE/$series/"*.txz; do
+                [[ -f $file ]] || continue
+                if ! grep -Fq "  ./slackware/$series/${file##*/}" "$work/series-$series"; then
+                    rm -f -- "$file"
+                fi
+            done
+        done
+    fi
+    rm -rf -- "$work/packages"
+    chroot "$root" /bin/bash -ec 'test -x /sbin/init; test -x /sbin/installpkg; /sbin/ldconfig'
+}
+
+mount_target() {
+    local root=$1 dir
+    install -d "$root"/{dev,proc,sys,run}
+    for dir in dev proc sys; do
+        mount --rbind "/$dir" "$root/$dir"
+        mount --make-rslave "$root/$dir"
+    done
+    mount -t tmpfs tmpfs "$root/run"
+}
+
+unmount_target() {
+    local root=$1 dir
+    for dir in run sys proc dev; do
+        if mountpoint -q "$root/$dir"; then
+            umount -R "$root/$dir" || return 1
+        fi
+    done
+}

@@ -1,15 +1,20 @@
-config() {
-  NEW="$1"
-  OLD="$(dirname $NEW)/$(basename $NEW .new)"
-  if [ ! -r $OLD ]; then
-    mv $NEW $OLD
-  elif [ "$(cat $OLD | md5sum)" = "$(cat $NEW | md5sum)" ]; then
-    rm $NEW
-  fi
-}
-
-# The image build assembles extlinux.conf itself; on-device upgrades go
-# through sheng-boot so the previous kernel stays bootable.
-if [ -x /usr/bin/sheng-boot ] && [ ! -e /usr/share/sheng/image-build ]; then
-  /usr/bin/sheng-boot install
+# installpkg --root runs this from the target directory, not in a chroot.
+if [ -e usr/share/sheng/image-build ]; then
+  exit 0
+fi
+if [ "${ROOT:-/}" != / ] || ! [ . -ef / ]; then
+  printf '%s\n' 'linux-sheng: run /usr/bin/sheng-boot install inside the target root before booting it.' >&2
+  exit 0
+fi
+if [ ! -x usr/bin/sheng-boot ]; then
+  printf '%s\n' 'linux-sheng: install sheng-base, then run sheng-boot install before rebooting.' >&2
+  exit 1
+fi
+if ./usr/bin/sheng-boot install; then
+  exit 0
+else
+  status=$?
+  # pkgtools does not propagate the doinst status to its caller.
+  printf '%s\n' 'linux-sheng: boot setup failed. Fix the error and run sheng-boot install before rebooting.' >&2
+  exit "$status"
 fi

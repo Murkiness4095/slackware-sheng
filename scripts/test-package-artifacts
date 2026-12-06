@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+scripts=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+mkdir -p payload/install payload/usr/share/example packages
+printf 'sample-data: Example data\n' >payload/install/slack-desc
+printf '#!/bin/sh\ntrue\n' >payload/install/doinst.sh
+printf 'data\n' >payload/usr/share/example/data
+ln -s ./data payload/usr/share/example/link
+ln payload/usr/share/example/data payload/usr/share/example/hardlink
+archive=$("$scripts/makepkg" payload sample-data 1.0-rc1 any 2 sheng)
+[[ ${archive##*/} == sample-data-1.0_rc1-noarch-2_sheng.txz ]]
+[[ $(tar -xOf "$archive" install/slack-desc) == 'sample-data: Example data' ]]
+[[ $(tar -xOf "$archive" install/doinst.sh) == $'#!/bin/sh\ntrue' ]]
+[[ $(tar -tf "$archive" | grep -c '^\./') == 1 ]]
+mkdir extracted
+tar -C extracted -xf "$archive"
+[[ $(readlink extracted/usr/share/example/link) == ./data ]]
+[[ extracted/usr/share/example/data -ef extracted/usr/share/example/hardlink ]]
+mv "$archive" packages/
+printf 'desktop-addon: Desktop addon\n' >payload/install/slack-desc
+archive=$("$scripts/makepkg" payload desktop-addon 3.0 aarch64 1 sheng)
+mv "$archive" packages/
+"$scripts/package-metadata" packages
+manifest=packages/PACKAGES.TXT
+grep -Fx 'PACKAGE NAME:  sample-data-1.0_rc1-noarch-2_sheng.txz' "$manifest"
+grep -Fx 'PACKAGE NAME:  desktop-addon-3.0-aarch64-1_sheng.txz' "$manifest"
+[[ $(grep -Fxc 'PACKAGE LOCATION:  .' "$manifest") == 2 ]]
+[[ $(grep -Fxc 'PACKAGE SIZE (compressed):  1 K' "$manifest") == 2 ]]
+[[ $(grep -Fxc 'PACKAGE SIZE (uncompressed):  10 K' "$manifest") == 2 ]]
+grep -Fx 'sample-data: Example data' "$manifest"
+grep -Fx 'desktop-addon: Desktop addon' "$manifest"
+mv packages relocated
+(cd relocated && sha256sum --strict -c SHA256SUMS)
+[[ $(wc -l <relocated/SHA256SUMS) == 3 ]]
+mkdir empty
+if "$scripts/package-metadata" empty; then
+    printf 'unexpected success for empty artifact directory\n' >&2
+    exit 1
+fi
+
+printf 'package artifact tests passed\n'

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+mkdir -p /mnt/sheng-persist
+if ! mountpoint -q /mnt/sheng-persist; then
+    mount -t ext4 -o ro,noload,nosuid,nodev,noexec /dev/disk/by-partlabel/persist /mnt/sheng-persist
+fi
+if [ ! -r /mnt/sheng-persist/kiwi_v2/wlan_mac.bin ]; then
+    echo 'Sheng: factory WLAN MAC unavailable.' >&2
+    exit 1
+fi
+exec modprobe ath12k_wifi7

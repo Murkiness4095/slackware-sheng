@@ -1,0 +1,9 @@
+#!/bin/sh
+# The helper exits when the keyboard detaches. Start it again on the next attachment.
+while :; do
+    if [ "$(cat /sys/class/misc/nanosic_hinge/keyboard_attached 2>/dev/null)" = 1 ] &&
+       [ -w /sys/class/leds/nanosic::micmute/brightness ]; then
+        /usr/libexec/xiaomi-sheng-keyboard-helper --micmute
+    fi
+    sleep 3
+done

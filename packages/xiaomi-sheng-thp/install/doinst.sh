@@ -1,2 +1,2 @@
-# Load uinput for the touch service and make the binary executable.
+# The service loads uinput at boot, not in the installpkg host kernel.
 chmod 755 usr/lib/sheng/xiaomi-sheng-thp

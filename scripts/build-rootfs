@@ -1,23 +1,12 @@
 #!/usr/bin/env bash
 # build-rootfs OUTPUT_DIR PARTLABEL [USERNAME] [PASSWORD] [PROFILE]
-#
-# Assembles the Slackware AArch64 Sheng root filesystem image:
-#
-# PROFILE selects the desktop variant: tty, kde, gnome, niri or umbriel.
-#  * installs the requested package series (the Slackware kernel packages
-#    are skipped; this repo ships its own)
-#  * installs the Sheng device packages from dist/packages/
-#  * writes fstab, network defaults, the extlinux boot entries with a
-#    kernel fallback, and the SysVinit glue for the board services
-#
-# Runs natively on an aarch64 host (GitHub ARM64 runners) and needs loop
-# mounts, i.e. a privileged environment.
 set -euo pipefail
 
 project=$(cd "$(dirname "$0")/.." && pwd)
 source "$project/board/kernel-sources"
 source "$project/board/image-sources"
 source "$project/scripts/download"
+source "$project/scripts/slackware-bootstrap"
 
 out=$(realpath -m "${1:?usage: build-rootfs OUTPUT_DIR PARTLABEL [USERNAME] [PASSWORD] [PROFILE]}")
 partlabel=${2:?usage: build-rootfs OUTPUT_DIR PARTLABEL [USERNAME] [PASSWORD] [PROFILE]}
@@ -34,377 +23,187 @@ case $profile in
     *) printf 'build-rootfs: unknown profile "%s"\n' "$profile" >&2; exit 1 ;;
 esac
 case $profile in
-    kde) slackware_series="$slackware_series kde x xap" ;;
-    niri|umbriel|gnome) slackware_series="$slackware_series x xap" ;;
+    kde) slackware_series="$slackware_series x kde xap" ;;
+    tty) slackware_series="$slackware_series x:pixman" ;;
+    *) slackware_series="$slackware_series x xap" ;;
 esac
 source "$project/scripts/desktop-sources"
-[[ $username =~ ^[a-z][a-z0-9_-]{0,30}$ ]] || {
+[[ $username =~ ^[a-z][a-z0-9_-]{0,30}$ && $username != root && $password != *$'\n'* && $password != *$'\r'* ]] || {
     printf 'build-rootfs: invalid username %s\n' "$username" >&2
     exit 1
 }
 
-work=$(mktemp -d)
+[[ $(uname -m) == aarch64 && $EUID == 0 ]] || { echo 'build-rootfs requires root on AArch64' >&2; exit 1; }
+mkdir -p "$out"
+work=$(mktemp -d /tmp/sheng-rootfs.XXXXXXXX)
 root=$work/root
 image=$work/root.img
 cleanup() {
-    mountpoint -q "$root" && umount "$root" || true
+    unmount_target "$root" || return 1
+    if mountpoint -q "$root"; then umount "$root" || return 1; fi
     rm -rf "$work"
 }
 trap cleanup EXIT
 mkdir "$root"
 
-### fetch the package tree ###############################################
-suite_url=${slackware_mirror%/}/$slackware_suite
-curl -fsSL --retry 3 -o "$work/CHECKSUMS.md5" "$suite_url/CHECKSUMS.md5"
-printf 'manifest sha256 %s\n' "$(sha256sum "$work/CHECKSUMS.md5" | awk '{print $1}')"
-# The stock kernel packages are replaced by this repo's own.
-skip_re=$(printf '|%s' "${slackware_skip[@]}"); skip_re=${skip_re:1}
-packages=()
-for series in $slackware_series; do
-    while read -r md5 path; do
-        base=${path##*/}
-        [[ $base == *.txz ]] || continue
-        # <name>-<version>-<arch>-<build>.txz
-        name=${base%%-*}
-        [[ $name =~ ^($skip_re)$ ]] && continue
-        packages+=("$md5 $path")
-    done < <(grep -E "^[0-9a-f]{32}  \./slackware/$series/.*\.txz$" "$work/CHECKSUMS.md5")
-done
-printf 'installing %d Slackware packages\n' "${#packages[@]}"
-
+# The filesystem is sized down only after all packages have been installed.
 ### filesystem ############################################################
 truncate -s 20G "$image"
 mkfs.ext4 -O '^orphan_file,^metadata_csum_seed' -F "$image"
 mount -o loop "$image" "$root"
 
-### download and extract every package, then run the doinst scripts ######
-cache=${SHENG_PACKAGE_CACHE:-}
-pkgdir=$work/packages
-mkdir -p "$pkgdir"
-for series in $slackware_series; do
-    mkdir -p "$pkgdir/$series"
-done
-for entry in "${packages[@]}"; do
-    md5=${entry%% *}
-    path=${entry#* }
-    base=${path##*/}
-    series=${path#./slackware/}; series=${series%%/*}
-    file=$pkgdir/$series/$base
-    # A rolling -current tree changes content but keeps file names, so
-    # the cache is validated by MD5 before reuse, never by presence.
-    if [[ -n $cache && -f $cache/$series/$base ]] &&
-        echo "$md5  $cache/$series/$base" | md5sum -c - >/dev/null 2>&1; then
-        cp "$cache/$series/$base" "$file"
-    else
-        curl -fsSL --retry 3 -o "$file" "$suite_url/${path#./}"
-        if [[ -n $cache ]]; then
-            mkdir -p "$cache/$series"
-            cp "$file" "$cache/$series/$base"
-        fi
-    fi
-    echo "$md5  $file" | md5sum -c - >/dev/null
-    tar -C "$root" -xpf "$file"
-done
-printf 'extracted %d packages\n' "${#packages[@]}"
-
-# Slackware's doinst.sh scripts are written for host-side execution with
-# the target root as cwd (that is how installpkg runs them): they use
-# relative paths and create the final layout — bash's own doinst turns
-# bin/bash5.new into bin/bash, glibc's moves the loader out of
-# lib64/incoming — so the host shell must run them, not a chroot.
-install -d "$root/run/lock/pkgtools"
-for entry in "${packages[@]}"; do
-    path=${entry#* }
-    if [[ -f $root/install/doinst.sh ]]; then
-        (cd "$root" && /bin/bash ./install/doinst.sh) ||
-            printf 'build-rootfs: doinst.sh failed for %s (continuing)\n' "${path##*/}" >&2
-    fi
-    rm -rf "$root/install"
-done
-chroot "$root" /sbin/ldconfig 2>/dev/null || true
+bootstrap_slackware "$root" "$slackware_series"
+suite_url=${slackware_mirror%/}/$slackware_suite
+mount_target "$root"
 
 ### basic system configuration ###########################################
 install -d "$root/etc/sheng" "$root/usr/share/sheng"
 printf '%s\n' "$partlabel" >"$root/etc/sheng/partlabel"
 touch "$root/usr/share/sheng/image-build"
+if [[ ${SHENG_QUIET_BOOT:-false} == true && $profile != tty ]]; then
+    touch "$root/etc/sheng/quiet-boot"
+fi
 
 printf 'PARTLABEL=%s / ext4 defaults 0 1\n' "$partlabel" >"$root/etc/fstab"
 printf 'proc /proc proc defaults 0 0\n' >>"$root/etc/fstab"
 printf 'tmpfs /tmp tmpfs defaults 0 0\n' >>"$root/etc/fstab"
-printf 'sheng\n' >"$root/etc/hostname"
-printf '127.0.0.1 localhost sheng\n' >"$root/etc/hosts"
-printf 'slackware-sheng\n' >"$root/etc/HOSTNAME"
+hostname=${SHENG_HOSTNAME:-slackware-sheng}
+[[ $hostname =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$ && $hostname != *- ]] || { echo 'Invalid hostname' >&2; exit 1; }
+printf '%s\n' "$hostname" >"$root/etc/hostname"
+printf '%s\n' "$hostname" >"$root/etc/HOSTNAME"
+printf '127.0.0.1 localhost %s\n::1 localhost\n' "$hostname" >"$root/etc/hosts"
 
-# Point slackpkg at the rolling -current mirror and blacklist the stock
-# kernel packages: slackpkg must never clobber the Sheng kernel.
+# Keep the official Slackware mirror and stock kernel blacklist for manual updates.
 install -d "$root/etc/slackpkg"
 printf '%s\n' "$suite_url/" >"$root/etc/slackpkg/mirrors"
-printf '%s\n' "${slackware_skip[@]}" >"$root/etc/slackpkg/blacklist"
-
-# slackpkg+ adds this project's device repository as a third-party
-# slackpkg source (the same model as Arch/Void phone ports: the device
-# repo is one more entry in the system package manager). PKGS_PRIORITY
-# makes the Sheng repo win for every package it owns. The repo is
-# transport-verified only (GitHub Pages over TLS), so disable the GPG
-# gate that the official mirror would otherwise enforce on every run.
-# Graphical profiles also track the lngn third-party repositories, so
-# niri/umbriel/gnome packages keep rolling through slackpkg too.
-lang_sources() {
-    case $profile in
-        niri) printf ' niriwm noctalia hyprwm dux' ;;
-        umbriel) printf ' noctalia hyprwm dux' ;;
-        gnome) printf ' gnome' ;;
-        *) printf '' ;;
-    esac
-}
-lang_priority() {
-    case $profile in
-        niri) printf ' niriwm noctalia hyprwm dux' ;;
-        umbriel) printf ' noctalia hyprwm dux' ;;
-        gnome) printf ' gnome' ;;
-        *) printf '' ;;
-    esac
-}
-lang_mirrors() {
-    case $profile in
-        niri)
-            printf "MIRRORPLUS['niriwm']=%s/niriwm/\nMIRRORPLUS['noctalia']=%s/noctalia/\nMIRRORPLUS['hyprwm']=%s/hyprwm/\nMIRRORPLUS['dux']=%s/dux/\n" \
-                "$lngn_base" "$lngn_base" "$lngn_base" "$lngn_base"
-            ;;
-        umbriel)
-            printf "MIRRORPLUS['noctalia']=%s/noctalia/\nMIRRORPLUS['hyprwm']=%s/hyprwm/\nMIRRORPLUS['dux']=%s/dux/\n" \
-                "$lngn_base" "$lngn_base" "$lngn_base"
-            ;;
-        gnome)
-            printf "MIRRORPLUS['gnome']=%s/gnome/\n" "$lngn_base"
-            ;;
-    esac
-}
-cat >"$root/etc/slackpkg/slackpkgplus.conf" <<EOF
-SLACKPKGPLUS=on
-REPOPLUS=( sheng$(lang_sources) )
-PKGS_PRIORITY=( sheng$(lang_priority) )
-MIRRORPLUS['sheng']=https://murkiness4095.github.io/slackware-sheng/
-$(lang_mirrors)STRICTGPG=off
-GREYLIST=off
-WGETOPTS="--timeout=20 --tries=3"
-EOF
-sed -i 's/^CHECKGPG=on/CHECKGPG=off/' "$root/etc/slackpkg/slackpkg.conf"
+printf '^%s$\n' "${slackware_skip[@]}" >>"$root/etc/slackpkg/blacklist"
 
 # Kernel command line and SysVinit console handling live in extlinux.conf;
 # Slackware's stock inittab works with the frame buffer console as-is.
 
 ### Sheng device packages ###############################################
-device_packages=("$project/dist/packages"/*_sheng.txz)
-(( ${#device_packages[@]} > 0 )) || {
-    printf 'build-rootfs: no device packages in dist/packages\n' >&2
-    exit 1
-}
-if [[ $profile == tty ]]; then
-    # The TTY image does not carry the graphical package set.
-    filtered=()
-    for package in "${device_packages[@]}"; do
-        case ${package##*/} in
-            librime-*|fcitx5-rime-*|rime-data-*|opencc-*|leveldb-*|yaml-cpp-*) continue ;;
-        esac
-        filtered+=("$package")
-    done
-    device_packages=("${filtered[@]}")
-fi
-install_local_packages() {
-    # install_local_packages PACKAGE... — tar + doinst, the build-rootfs way.
-    local package
-    for package in "$@"; do
-        tar -C "$root" -xpf "$package"
-        if [[ -f $root/install/doinst.sh ]]; then
-            (cd "$root" && /bin/bash ./install/doinst.sh) ||
-                printf 'build-rootfs: doinst.sh failed for %s\n' "${package##*/}" >&2
-        fi
-        rm -rf "$root/install"
-    done
-}
-install_local_packages "${device_packages[@]}"
-chroot "$root" /sbin/ldconfig 2>/dev/null || true
-
-### graphical profile packages ############################################
+shopt -s nullglob
+device_packages=()
+for package in "$project/dist/packages"/*_sheng.txz; do
+    if [[ $profile == tty && ${package##*/} == xiaomi-pen-status-* ]]; then continue; fi
+    device_packages+=("$package")
+done
+(( ${#device_packages[@]} > 0 )) || { echo 'Missing device packages' >&2; exit 1; }
+(cd "$project/dist/packages" && sha256sum -c SHA256SUMS)
+slackware_install "$root" "${device_packages[@]}"
+test -x "$root/etc/rc.d/rc.sheng-hardware"
+test -x "$root/usr/libexec/xiaomi-charger-mode"
+test -x "$root/usr/bin/qbootctl"
+test -s "$root/usr/lib/firmware/updates/qcom/sm8550/sheng/devauth.mbn"
 if [[ $profile != tty ]]; then
-    # The Rime input stack built by this project.
     desktop_packages=("$project/dist/packages-desktop"/*_sheng.txz)
-    (( ${#desktop_packages[@]} > 0 )) || {
-        printf 'build-rootfs: no desktop packages in dist/packages-desktop\n' >&2
-        exit 1
-    }
-    install_local_packages "${desktop_packages[@]}"
-    chroot "$root" /sbin/ldconfig 2>/dev/null || true
+    (( ${#desktop_packages[@]} > 0 )) || { echo 'Missing desktop packages' >&2; exit 1; }
+    (cd "$project/dist/packages-desktop" && sha256sum -c SHA256SUMS)
+    slackware_install "$root" "${desktop_packages[@]}"
 fi
 
 ### lngn third-party binary repositories ###################################
 lngn_fetch() {
-    # lngn_fetch REPO PACKAGE... — fetch from a lngn repository, verified
-    # against its live CHECKSUMS.md5, cached, and installed into the root.
-    local repo=$1
-    shift
-    local base=$lngn_base/$repo
-    local checksums=$work/lngn-$repo.md5
+    local repo=$1; shift
+    local base=$lngn_base/$repo checksums=$work/lngn-$repo.md5
+    local name md5 path file cache_file entry
     curl -fsSL --retry 3 -o "$checksums" "$base/CHECKSUMS.md5"
-    local package md5 file cached
-    for package in "$@"; do
-        md5=$(grep -E "  \./$package\$" "$checksums" | awk '{print $1}')
-        [[ -n $md5 ]] || {
-            printf 'build-rootfs: %s not in the %s repository\n' "$package" "$repo" >&2
-            exit 1
-        }
-        file=$work/$package
-        cached=
-        if [[ -n ${SHENG_PACKAGE_CACHE:-} && -f $SHENG_PACKAGE_CACHE/lngn/$package ]] &&
-            echo "$md5  $SHENG_PACKAGE_CACHE/lngn/$package" | md5sum -c - >/dev/null 2>&1; then
-            cp "$SHENG_PACKAGE_CACHE/lngn/$package" "$file"
-            cached=yes
-        else
-            curl -fsSL --retry 3 -o "$file" "$base/$package"
+    curl -fsSL --retry 3 -o "$checksums.asc" "$base/CHECKSUMS.md5.asc"
+    if [[ ! -d $work/lngn-gnupg ]]; then
+        install -d -m700 "$work/lngn-gnupg"
+        download "$lngn_base/GPG-KEY" "$work/lngn-key" "$lngn_key_sha256"
+        gpg --batch --homedir "$work/lngn-gnupg" --import "$work/lngn-key"
+    fi
+    gpg --batch --homedir "$work/lngn-gnupg" --verify "$checksums.asc" "$checksums"
+    local -a archives=() names=("$@")
+    while read -r md5 path; do
+        [[ $md5 =~ ^[[:xdigit:]]{32}$ && $path == ./*.txz ]] || continue
+        name=$(package_name "$path")
+        if (( ${#names[@]} )); then
+            local wanted found=no
+            for wanted in "${names[@]}"; do
+                if [[ $name == "$wanted" ]]; then found=yes; break; fi
+            done
+            [[ $found == yes ]] || continue
         fi
-        echo "$md5  $file" | md5sum -c - >/dev/null
-        [[ -n $cached ]] || [[ -z ${SHENG_PACKAGE_CACHE:-} ]] ||
-            { mkdir -p "$SHENG_PACKAGE_CACHE/lngn"; cp "$file" "$SHENG_PACKAGE_CACHE/lngn/"; }
-        install_local_packages "$file"
+        file=$work/lngn/$repo/${path##*/}
+        cache_file=
+        [[ -z ${SHENG_PACKAGE_CACHE:-} ]] || cache_file=$SHENG_PACKAGE_CACHE/lngn/$repo/${path##*/}
+        fetch_checked_package "$base/${path#./}" "$file" "$md5" "$cache_file"
+        archives+=("$file")
+    done <"$checksums"
+    for name in "${names[@]}"; do
+        local found=no
+        for file in "${archives[@]}"; do
+            if [[ $(package_name "$file") == "$name" ]]; then found=yes; break; fi
+        done
+        [[ $found == yes ]] || { printf '%s not found in %s\n' "$name" "$repo" >&2; return 1; }
     done
-    chroot "$root" /sbin/ldconfig 2>/dev/null || true
+    (( ${#archives[@]} )) || { echo "Empty repository: $repo" >&2; return 1; }
+    slackware_install "$root" "${archives[@]}"
 }
 
 case $profile in
-    niri)
-        lngn_fetch niriwm "${lngn_niri_packages[@]}" "${lngn_common_packages[@]}"
-        ;;
-    umbriel)
-        lngn_fetch noctalia "${lngn_umbriel_packages[@]}" "${lngn_common_packages[@]}"
-        ;;
-    gnome)
-        # The whole rolling GNOME 51 stack, exactly as the repository
-        # ships it (it carries its own SysVinit session glue).
-        mapfile -t gnome_packages < <(
-            curl -fsSL --retry 3 "$lngn_base/gnome/PACKAGES.TXT" |
-                grep '^PACKAGE NAME' | awk '{print $3}'
-        )
-        (( ${#gnome_packages[@]} > 0 )) || {
-            printf 'build-rootfs: empty lngn gnome repository listing\n' >&2
-            exit 1
-        }
-        lngn_fetch gnome "${gnome_packages[@]}"
-        ;;
-esac
-
-### input method ############################################################
-if [[ $profile != tty ]]; then
-    # fcitx5 + rime for every graphical profile.
-    cat >"$root/etc/profile.d/im.sh" <<'EOF'
-export GTK_IM_MODULE=fcitx
-export QT_IM_MODULE=fcitx
-export XMODIFIERS=@im=fcitx
-EOF
-    install -d "$root/etc/xdg/autostart"
-    cat >"$root/etc/xdg/autostart/org.fcitx.Fcitx5.desktop" <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=Fcitx 5
-Exec=fcitx5
-X-GNOME-Autostart-enabled=true
-EOF
-fi
-
-### login managers ##########################################################
-case $profile in
     niri|umbriel)
-        # greetd + the Noctalia greeter front end (the lngn binaries).
-        chroot "$root" /usr/sbin/groupadd -f _greeter
-        chroot "$root" /usr/sbin/useradd -r -g _greeter -d /var/lib/noctalia-greeter \
-            -s /bin/false _greeter 2>/dev/null ||
-            printf 'build-rootfs: _greeter user already present\n' >&2
-        install -d -m750 "$root/var/lib/noctalia-greeter"
-        chroot "$root" /bin/chown _greeter:_greeter /var/lib/noctalia-greeter
-        install -d "$root/etc/greetd"
-        cat >"$root/etc/greetd/config.toml" <<EOF
-[terminal]
-vt = 7
-
-[default_session]
-command = "/usr/bin/noctalia-greeter-session -- --session $profile"
-user = "_greeter"
-EOF
-        if [[ $profile == umbriel ]]; then
-            # The lngn umbriel package ships no session desktop file.
-            install -d "$root/usr/share/wayland-sessions"
-            cat >"$root/usr/share/wayland-sessions/umbriel.desktop" <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=Umbriel
-Exec=start-umbriel
-EOF
+        lngn_fetch dux greetd
+        lngn_fetch hyprwm kitty
+        lngn_fetch nwg-shell tllist
+        lngn_fetch niriwm "${lngn_niri_common[@]}" xwayland-satellite
+        lngn_fetch noctalia "${lngn_noctalia_common[@]}"
+        if [[ $profile == niri ]]; then
+            lngn_fetch niriwm niri libdisplay-info-compat
+        else
+            lngn_fetch noctalia "${lngn_umbriel_packages[@]}"
+            lngn_fetch hyprwm libliftoff
+            lngn_fetch nwg-shell wlr-randr
         fi
-        cat >"$root/etc/rc.d/rc.greetd" <<'EOF'
-#!/bin/sh
-# greetd: minimal login manager for Wayland (SysVinit glue).
-case "$1" in
-  start)
-    if [ -x /usr/bin/greetd ]; then
-      echo "Starting greetd:  /usr/bin/greetd"
-      /usr/bin/greetd >/dev/null 2>&1 &
-    fi
-    ;;
-  stop)
-    killall greetd 2>/dev/null
-    ;;
-  restart)
-    $0 stop
-    sleep 1
-    $0 start
-    ;;
-  *)
-    echo "Usage: $0 {start|stop|restart}"
-    ;;
-esac
-EOF
-        chmod 755 "$root/etc/rc.d/rc.greetd"
-        # Slackware's rc.local runs after everything else is up.
-        grep -q 'rc.greetd' "$root/etc/rc.d/rc.local" 2>/dev/null ||
-            printf '\n# Wayland login manager\nif [ -x /etc/rc.d/rc.greetd ]; then\n  /etc/rc.d/rc.greetd start\nfi\n' \
-                >>"$root/etc/rc.d/rc.local"
         ;;
-    kde|gnome)
-        # Slackware's stock rc.4 finds sddm/gdm and inittab boots to it.
-        sed -i 's/^id:3:initdefault:/id:4:initdefault:/' "$root/etc/inittab"
-        ;;
+    gnome) lngn_fetch gnome ;;
 esac
 
-### boot entries with kernel fallback #####################################
+locale=${SHENG_LOCALE:-en_US.UTF-8}
+[[ $locale =~ ^[a-z]{2}_[A-Z]{2}\.UTF-8$ || $locale == C.UTF-8 ]] || { echo 'Invalid locale' >&2; exit 1; }
+if [[ $locale != C.UTF-8 ]]; then
+    chroot "$root" localedef -i "${locale%%.*}" -f UTF-8 "$locale"
+fi
+printf 'export LANG=%s\n' "$locale" >"$root/etc/profile.d/lang.sh"
+chmod 755 "$root/etc/profile.d/lang.sh"
+"$project/scripts/configure-desktop" "$root" "$profile" "$username"
+
+chroot "$root" /usr/bin/sheng-boot install
 release=$(<"$root/usr/lib/sheng-kernel/release")
-mkdir -p "$root/boot/sheng/$release" "$root/boot/extlinux"
-install -m644 "$root/usr/lib/sheng-kernel/Image" "$root/usr/lib/sheng-kernel/sheng.dtb" \
-    "$root/boot/sheng/$release/"
-cp -a "$root/usr/lib/sheng-kernel/modules" "$root/lib/modules/$release"
-chroot "$root" /sbin/depmod -a "$release"
-cat >"$root/boot/extlinux/extlinux.conf" <<CONF
-DEFAULT current
-PROMPT 0
-TIMEOUT 1
-
-LABEL current
-  LINUX ../sheng/$release/Image
-  FDT ../sheng/$release/sheng.dtb
-  APPEND root=PARTLABEL=$partlabel rootfstype=ext4 rw rootwait console=tty0 fbcon=map:0
-CONF
-printf 'rootfs kernel release %s\n' "$release"
+test -s "$root/boot/sheng/$release/Image"
+test -s "$root/boot/sheng/$release/sheng.dtb"
+test -s "$root/boot/extlinux/extlinux.conf"
+test -s "$root/boot/sheng-bootmenu.env"
 rm -f "$root/usr/share/sheng/image-build"
 
 ### first user ##########################################################
-if [[ -n $username ]]; then
-    chroot "$root" /usr/sbin/useradd -m -G wheel,audio,video,users -s /bin/bash "$username"
-    printf '%s:%s\n' "$username" "$password" | chroot "$root" /usr/sbin/chpasswd
-    install -d "$root/var/lib/sheng"
-    printf '%s\n' "$username" >"$root/var/lib/sheng/first-user"
-fi
+groups=wheel
+for group in audio video users input plugdev netdev power; do
+    if grep -q "^$group:" "$root/etc/group"; then groups+=,$group; fi
+done
+chroot "$root" /usr/sbin/useradd -m -G "$groups" -s /bin/bash "$username"
+printf '%s:%s\n' "$username" "$password" | chroot "$root" /usr/sbin/chpasswd -c SHA512
+chroot "$root" /usr/bin/passwd -l root
+install -d "$root/etc/sudoers.d"
+printf '%%wheel ALL=(ALL:ALL) ALL\n' >"$root/etc/sudoers.d/91-sheng-wheel"
+chmod 440 "$root/etc/sudoers.d/91-sheng-wheel"
+chroot "$root" /usr/sbin/visudo -c
+awk -F: -v user="$username" '$1 == user && $2 ~ /^\$6\$/ { ok=1 } END { exit !ok }' "$root/etc/shadow"
 unset password
+for executable in /bin/bash /sbin/init /sbin/installpkg /usr/bin/sheng-boot; do
+    chroot "$root" test -x "$executable"
+done
+rm -f "$root/etc/ssh/ssh_host_"* "$root/etc/machine-id" "$root/var/lib/dbus/machine-id"
+chmod +x "$root/etc/rc.d/rc.networkmanager"
+chmod +x "$root/etc/rc.d/rc.messagebus" "$root/etc/rc.d/rc.bluetooth"
+chmod a-x "$root/etc/rc.d/rc.sshd"
+printf '\nPermitRootLogin no\nPasswordAuthentication no\n' >>"$root/etc/ssh/sshd_config"
+grep -Fqx '  # Sheng late targeted reboot' "$root/etc/rc.d/rc.6"
+test -x "$root/etc/rc.d/rc.modules.local"
 
-### finalize ############################################################
+unmount_target "$root"
 umount "$root"
-"$project/scripts/sparse-rootfs" "$image" "$out/rootfs-$partlabel.img"
-printf 'rootfs image ready: %s\n' "$out/rootfs-$partlabel.img"
+"$project/scripts/sparse-rootfs" "$image" "$out/rootfs-$partlabel-$profile.img"
+printf 'rootfs image ready: %s\n' "$out/rootfs-$partlabel-$profile.img"

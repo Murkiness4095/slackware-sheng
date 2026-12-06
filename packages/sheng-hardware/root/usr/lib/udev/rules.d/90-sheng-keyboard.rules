@@ -1,0 +1,2 @@
+ACTION=="add|change", SUBSYSTEM=="misc", KERNEL=="nanosic_hinge", MODE="0600"
+ACTION=="add|change", SUBSYSTEM=="leds", KERNEL=="nanosic::micmute", RUN+="/usr/bin/chgrp audio /sys%p/brightness", RUN+="/usr/bin/chmod 0664 /sys%p/brightness"

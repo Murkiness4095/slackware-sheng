@@ -1,0 +1,106 @@
+Sheng hardware packages for Slackware AArch64
+
+Build
+-----
+Run scripts/build-hardware-packages ROOT OUTPUT_DIR as root on AArch64.
+ROOT is a pre-bootstrapped Slackware chroot (or / inside the target).
+The caller mounts the usual /proc, /sys, /dev and /run and installs libssc
+and protobuf-c from the Sheng device build before invoking this script.
+Use the official Slackware series a, ap, d, l, n, x; the build consumes
+GCC/G++, binutils, make, autoconf/automake/libtool, Meson/Ninja, pkg-config,
+Linux userspace headers, patch, Python 3, patchelf, glib2, libyaml, libgudev,
+eudev, polkit, libqmi, libmbim, protobuf-c, libgusb, pixman, libusb, Qt6
+(including Widgets, Svg, Network, DBus) and the native fprintd/libfprint.
+Host tools: Bash, curl, GNU tar/coreutils, xz, chroot, patch.
+JOBS overrides parallel compiler jobs. No service starts during builds.
+Source downloads use SHA256 pins in board/hardware-sources and
+board/device-sources; the fingerprint archive's embedded prebuilt hashes
+are checked as well. The output consists of three *_sheng.txz files.
+Install with the shared slackware_install helper. Only xiaomi-pen-status
+is GUI-specific; tty installations can omit it. No stock fprintd or
+libfprint package needs to be skipped or overwritten.
+
+Runtime
+-------
+* sheng-hardware: requires sheng-base, sheng-firmware, linux-sheng,
+  libssc, protobuf-c, GLib, libyaml, QMI/MBIM, D-Bus, eudev, polkit,
+  util-linux, Python 3, sheng-mipps-auth, sheng-devauth, libgusb/libusb,
+  native fprintd and libfprint. Pixman is in the official x series and
+  should remain available if using a reduced tty system.
+* xiaomi-pen-status: Qt6 + GUI backend (X11 or Wayland), BlueZ D-Bus
+  service, a desktop tray and the existing xiaomi-sheng-thp package.
+  Start from the desktop menu or run xiaomi-pen-status as the desktop
+  user; it reads qcom_battmgr pen attributes, and queries BlueZ for the
+  detected address. The Focus Pen Pro pinch-level feature also depends
+  on the touch processor and matching driver. No hardware test here.
+* qbootctl: glibc and matching kernel/permissions for UFS slot metadata.
+  Installed as /usr/bin/qbootctl; this package does not run it or write
+  any boot slot. Consult the tool's usage before using it.
+
+Services and paths
+------------------
+The parent rc.local and rc.local_shutdown call /etc/rc.d/rc.sheng-hardware start|stop.
+The latter supervises foreground programs, saves PIDs in
+/run/sheng-hardware and logs in /var/log/sheng-{sensorspd,sensor-proxy,keyboard}.log.
+  /usr/libexec/sheng-sensorspd
+    Waits for /dev/fastrpc-adsp or /dev/fastrpc-adsp-secure, seeds the
+    writable /var/lib/sheng-sensors registry (does not overwrite existing
+    entries), then starts /usr/lib/sheng-sensors/adsprpcd sensorspd with
+    its private FastRPC libraries. Original registry is shipped under
+    /usr/share/sheng/sensors.
+  /usr/libexec/iio-sensor-proxy
+    Runs the 3.9 SSC-enabled build with the Void/Gentoo discovery patch.
+    The D-Bus service is net.hadess.SensorProxy; run monitor-sensor from
+    an ordinary session to check sensor availability. No systemd is needed;
+    the normal rc service starts the daemon. Udev rules are in
+    /usr/lib/udev/rules.d/80-iio-sensor-proxy.rules and 81-sheng-ssc-sensors.rules.
+  /usr/libexec/sheng-keyboard
+    Opt in to fold-angle input blocking by creating the empty file
+    /etc/sheng/enable-keyboard-fold-disable, then restart the hardware
+    services (or wait for the running supervisor to detect it). Disable
+    the feature by deleting the flag and stopping/restarting the hardware
+    services. The opt-in matches Gentoo and avoids disabling input on a
+    tablet reporting incorrect hinge angles. Requires /dev/nanosic_hinge.
+    The XDG autostart sheng-micmute.desktop runs the separate --micmute
+    helper under the desktop user's audio session, via sheng-micmute.
+    Needs pactl (PulseAudio or pipewire-pulse), keyboard attach sysfs
+    and an audio-group member; the udev LED rule grants that group
+    write access rather than globally writable sysfs.
+  /usr/libexec/xiaomi-charger-mode
+    Foreground Python program; the parent selects it before normal multiuser
+    boot only on androidboot.mode=charger in /proc/cmdline. Uses framebuffer,
+    backlight, input/power_supply sysfs and optional Plymouth. Calls the
+    existing /usr/lib/sheng/xiaomi-mipps-auth through flock. No normal
+    desktop service and no charger-mode invocation during package installation.
+  /usr/libexec/sheng-fprintd
+    D-Bus activation from /usr/local/share/dbus-1/system-services/
+    net.reactivated.Fprint.service (higher priority than the native service).
+    Uses native /usr/libexec/fprintd with FP_FPC1553=1 and private
+    /usr/lib/xiaomi-sheng-fingerprint libraries. It requires the existing
+    qteesupplicant, fpc-sfs-config, listeners and firmware (not duplicated),
+    a running system D-Bus and /dev/tee0 from the matching kernel. The state
+    directory is /var/lib/fpc1553 (0700). Use fprintd-list/enroll/verify
+    normally; this package does not edit PAM or grant authentication access.
+    Upstream tested fprintd 1.94.5 with private libfprint 1.94.10; Slackware
+    has fprintd 1.94.5. The build additionally checks ldd -r against the
+    actual native daemon with the private library selected. Full device
+    enrollment and verification remain untested on Slackware.
+  /etc/rc.d/rc.sheng-hardware wlan
+    Before NetworkManager, mounts persist read-only with noload, nosuid,
+    nodev, noexec; loads ath12k_wifi7 only if the factory WLAN MAC can be
+    read. The blacklist prevents automatic module loading before the mount.
+    Firmware link: /usr/lib/firmware/ath12k/WCN7850/hw2.0/wlan_mac.bin ->
+    /mnt/sheng-persist/kiwi_v2/wlan_mac.bin. A missing persist partition or
+    MAC is an explicit failure, not a fabricated address. Existing board
+    firmware is required. The parent owns normal network configuration.
+
+Source provenance
+-----------------
+Debian workflow: https://github.com/ianchb/debian-sheng/blob/master/.github/workflows/rootfs.yml
+Void port: https://github.com/Murkiness4095/void-sheng/blob/2c7913ba3bbb97c3b373cd3d02abe99e7b636a57/scripts/build-device-packages
+Gentoo port: https://github.com/Murkiness4095/gentoo-sheng/blob/8443a05a2286183dcdf6a3b7389009c51895609b/scripts/install-device
+The FastRPC registry paths, SSC discovery patch, SSC udev rule, keyboard
+opt-in and private fingerprint layout follow those ports. Native build
+commands are adapted to Slackware's lib64 layout. No full AArch64 build
+or hardware validation was performed during the port; the caller's device
+CI build must establish compilation and package artifact success.

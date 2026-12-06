@@ -1,0 +1,7 @@
+# Sheng early hardware initialization
+if [ -x /etc/rc.d/rc.sheng-hardware ]; then
+  /etc/rc.d/rc.sheng-hardware wlan
+fi
+if grep -qw 'androidboot.mode=charger' /proc/cmdline && [ -x /usr/libexec/xiaomi-charger-mode ]; then
+  /usr/libexec/xiaomi-charger-mode
+fi

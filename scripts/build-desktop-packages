@@ -1,102 +1,28 @@
 #!/usr/bin/env bash
-# build-desktop-packages OUTPUT_DIR
-#
-# Builds the graphical packages that neither the Slackware AArch64
-# -current tree nor the lngn third-party repositories carry (the Rime
-# input stack). Everything is compiled inside a Slackware
-# -current chroot so the binaries link against the exact library
-# versions the image ships; the resulting .txz drop into OUTPUT_DIR and
-# ride the same slackpkg+ device repository as the kernel packages.
-#
-# Runs natively on an aarch64 host and needs root for the chroot.
+# Build the Rime packages against the native Slackware AArch64 libraries.
 set -euo pipefail
 
 project=$(cd "$(dirname "$0")/.." && pwd)
 source "$project/board/image-sources"
 source "$project/scripts/desktop-sources"
 source "$project/scripts/download"
+source "$project/scripts/slackware-bootstrap"
 
 out=$(realpath -m "${1:?usage: build-desktop-packages OUTPUT_DIR}")
 mkdir -p "$out"
 
-work=$(mktemp -d)
+[[ $(uname -m) == aarch64 && $EUID == 0 ]] || { echo 'build-desktop-packages requires root on AArch64' >&2; exit 1; }
+work=$(mktemp -d /tmp/sheng-desktop.XXXXXXXX)
 root=$work/root
 cleanup() {
-    mountpoint -q "$root/proc" && umount "$root/proc" || true
-    mountpoint -q "$root/dev" && umount -R "$root/dev" || true
+    unmount_target "$root" || return 1
     rm -rf "$work"
 }
 trap cleanup EXIT
 mkdir "$root"
 
-### Slackware build chroot ################################################
-suite_url=${slackware_mirror%/}/$slackware_suite
-build_series="a ap d l n x"
-skip_re='kernel_armv8|kernel-firmware|kernel-headers|kernel-source'
-
-curl -fsSL --retry 3 -o "$work/CHECKSUMS.md5" "$suite_url/CHECKSUMS.md5"
-packages=()
-for series in $build_series; do
-    while read -r md5 path; do
-        base=${path##*/}
-        [[ $base == *.txz ]] || continue
-        name=${base%%-*}
-        [[ $name =~ ^($skip_re)$ ]] && continue
-        packages+=("$md5 $path")
-    done < <(grep -E "^[0-9a-f]{32}  \./slackware/$series/.*\.txz$" "$work/CHECKSUMS.md5")
-done
-printf 'build-desktop-packages: chroot of %d Slackware packages\n' "${#packages[@]}"
-
-pkgdir=$work/packages
-mkdir -p "$pkgdir"
-cache=${SHENG_PACKAGE_CACHE:-}
-count=0
-for entry in "${packages[@]}"; do
-    md5=${entry%% *}
-    path=${entry#* }
-    base=${path##*/}
-    series=${path#./slackware/}; series=${series%%/*}
-    mkdir -p "$pkgdir/$series"
-    file=$pkgdir/$series/$base
-    # A rolling -current tree changes content but keeps file names, so
-    # the cache is validated by MD5 before reuse, never by presence.
-    if [[ -n $cache && -f $cache/$series/$base ]] &&
-        echo "$md5  $cache/$series/$base" | md5sum -c - >/dev/null 2>&1; then
-        cp "$cache/$series/$base" "$file"
-    else
-        curl -fsSL --retry 3 -o "$file" "$suite_url/${path#./}"
-        if [[ -n $cache ]]; then
-            mkdir -p "$cache/$series"
-            cp "$file" "$cache/$series/"
-        fi
-    fi
-    echo "$md5  $file" | md5sum -c - >/dev/null
-    tar -C "$root" -xpf "$file"
-    (( count++ % 100 == 0 )) && printf 'extracted %d/%d (%s)\n' "$count" "${#packages[@]}" "$base"
-done
-
-# Slackware's doinst scripts are written for host-side execution at the
-# target root: relative paths, and they create the final layout
-# (/bin/bash from bin/bash5.new, the ELF loader from lib64/incoming) —
-# none of which exists yet, so they cannot run a target bash. This is
-# how Slackware's own installpkg runs them.
-install -d "$root/run/lock/pkgtools"
-count=0
-for entry in "${packages[@]}"; do
-    path=${entry#* }
-    file=$pkgdir/${path#./slackware/}
-    if [[ -f $root/install/doinst.sh ]]; then
-        (cd "$root" && /bin/bash ./install/doinst.sh) ||
-            printf 'build-desktop-packages: doinst.sh failed for %s (continuing)\n' "${path##*/}" >&2
-    fi
-    rm -rf "$root/install"
-    (( count++ % 100 == 0 )) && printf 'doinst %d/%d (%s)\n' "$count" "${#packages[@]}" "${path##*/}"
-done
-chroot "$root" /sbin/ldconfig 2>/dev/null || true
-
-mount -t proc proc "$root/proc"
-mount --rbind /dev "$root/dev"
-mount --make-rslave "$root/dev"
+bootstrap_slackware "$root" "$slackware_series x kde:extra-cmake-modules"
+mount_target "$root"
 rm -f "$root/etc/resolv.conf"
 cp -L /etc/resolv.conf "$root/etc/resolv.conf"
 
@@ -107,6 +33,7 @@ declare -A description=(
     [opencc]='opencc (convert between Traditional and Simplified Chinese)'
     [leveldb]='leveldb (fast key-value storage library)'
     [yaml-cpp]='yaml-cpp (YAML parser and emitter for C++)'
+    [rime-data]='rime-data (Rime default and Luna Pinyin schemas)'
 )
 
 slack_desc() {
@@ -123,18 +50,11 @@ slack_desc() {
 }
 
 stage_package() {
-    # stage_package NAME VERSION ARCH — packs $stage into OUTPUT_DIR and
-    # merges the staged files into the chroot for subsequent builds.
-    local name=$1 version=$2 arch=$3
+    local name=$1 version=$2 arch=$3 archive
     slack_desc "$name"
-    local archive
-    archive=$($project/scripts/makepkg "$stage" "$name" "$version" "$arch" 1 sheng)
-    cp -- "$archive" "$out/"
-    printf '%s\n' "$name $(basename "$archive")" >>"$out/.built"
+    archive=$(cd "$out" && "$project/scripts/makepkg" "$stage" "$name" "$version" "$arch" 1 sheng)
     printf 'built %s\n' "${archive##*/}"
-    # Merge into the chroot so later builds see the new libraries.
-    tar -C "$root" -xpf "$out/$(basename "$archive")"
-    chroot "$root" /sbin/ldconfig 2>/dev/null || true
+    slackware_install "$root" "$archive"
     rm -rf "$stage"
 }
 
@@ -152,63 +72,72 @@ cmake_build() {
     local name=$1
     shift
     chroot "$root" cmake -S "/build/$name" -B "/build/$name/build" \
-        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr "$@"
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib64 "$@"
     chroot "$root" cmake --build "/build/$name/build" -j"$(nproc)"
-    chroot "$root" cmake --install "/build/$name/build" --prefix /usr --strip \
-        -- DESTDIR="$stage"
+    chroot "$root" env DESTDIR="${stage#"$root"}" cmake --install "/build/$name/build" --strip
     rm -rf "$root/build/$name"
 }
 
 ### opencc #################################################################
-stage=$work/stage-opencc
+stage=$root/tmp/stage-opencc
 mkdir -p "$stage"
 fetch_source opencc 'https://github.com/BYVoid/OpenCC/archive/refs/tags/$REF.tar.gz' \
     "$opencc_ref" "$opencc_sha"
-cmake_build opencc -DBUILD_SHARED_LIBS=ON
+cmake_build opencc -DBUILD_SHARED_LIBS=ON -DUSE_SYSTEM_MARISA=ON -DBUILD_OPENCC_JIEBA_PLUGIN=OFF
+stage_package opencc "$opencc_version" aarch64
 
 ### leveldb ################################################################
-stage=$work/stage-leveldb
+stage=$root/tmp/stage-leveldb
 mkdir -p "$stage"
 fetch_source leveldb 'https://github.com/google/leveldb/archive/refs/tags/$REF.tar.gz' \
     "$leveldb_ref" "$leveldb_sha"
-cmake_build leveldb -DLEVELDB_BUILD_TESTS=OFF -DLEVELDB_BUILD_BENCHMARKS=OFF
+cmake_build leveldb -DBUILD_SHARED_LIBS=ON -DLEVELDB_BUILD_TESTS=OFF -DLEVELDB_BUILD_BENCHMARKS=OFF
 stage_package leveldb "$leveldb_version" aarch64
 
 ### yaml-cpp ###############################################################
-stage=$work/stage-yaml-cpp
+stage=$root/tmp/stage-yaml-cpp
 mkdir -p "$stage"
 fetch_source yaml-cpp 'https://github.com/jbeder/yaml-cpp/archive/refs/tags/$REF.tar.gz' \
     "$yaml_cpp_ref" "$yaml_cpp_sha"
-cmake_build yaml-cpp -DYAML_CPP_BUILD_TESTS=OFF -DYAML_CPP_BUILD_TOOLS=OFF -DYAML_CPP_BUILD_CONTRIB=OFF
+cmake_build yaml-cpp -DBUILD_SHARED_LIBS=ON -DYAML_CPP_BUILD_TESTS=OFF -DYAML_CPP_BUILD_TOOLS=OFF -DYAML_CPP_BUILD_CONTRIB=OFF
 stage_package yaml-cpp "$yaml_cpp_version" aarch64
 
 ### librime ################################################################
-stage=$work/stage-librime
+stage=$root/tmp/stage-librime
 mkdir -p "$stage"
 fetch_source librime 'https://github.com/rime/librime/archive/refs/tags/$REF.tar.gz' \
     "$librime_ref" "$librime_sha"
-chroot "$root" /bin/bash -c "cd /build/librime && make -j$(nproc)"
-chroot "$root" /bin/bash -c "cd /build/librime && make install DESTDIR=$stage"
-rm -rf "$root/build/librime"
+cmake_build librime -DBUILD_SHARED_LIBS=ON -DBUILD_TEST=OFF -DENABLE_LOGGING=OFF
 stage_package librime "$librime_version" aarch64
 
 ### rime-data ##############################################################
-stage=$work/stage-rime-data
+stage=$root/tmp/stage-rime-data
 mkdir -p "$stage"
-fetch_source rime-data 'https://github.com/rime/brise/archive/refs/tags/$REF.tar.gz' \
-    "$rime_data_ref" "$rime_data_sha"
-chroot "$root" /bin/bash -c 'cd /build/rime-data && make'
-chroot "$root" /bin/bash -c "cd /build/rime-data && make install DESTDIR=$stage"
-rm -rf "$root/build/rime-data"
+for entry in "${rime_schema_sources[@]}"; do
+    read -r repo ref hash <<< "$entry"
+    download "https://codeload.github.com/rime/$repo/tar.gz/$ref" "$work/$repo.tar.gz" "$hash"
+    mkdir -p "$work/$repo" "$stage/usr/share/rime-data"
+    tar -xf "$work/$repo.tar.gz" --strip-components=1 -C "$work/$repo"
+    for data in "$work/$repo/"*.yaml "$work/$repo/"*.txt; do
+        [[ -f $data ]] || continue
+        install -m644 "$data" "$stage/usr/share/rime-data/"
+    done
+done
+test -s "$stage/usr/share/rime-data/luna_pinyin.schema.yaml"
+test -s "$stage/usr/share/rime-data/default.yaml"
+test -s "$stage/usr/share/rime-data/stroke.schema.yaml"
+sed -i '/^schema_list:/,/^$/ { /schema: / { /schema: luna_pinyin$/! { /schema: stroke$/!d; }; }; }' "$stage/usr/share/rime-data/default.yaml"
 stage_package rime-data "$rime_data_version" noarch
 
 ### fcitx5-rime ############################################################
-stage=$work/stage-fcitx5-rime
+stage=$root/tmp/stage-fcitx5-rime
 mkdir -p "$stage"
 fetch_source fcitx5-rime 'https://github.com/fcitx/fcitx5-rime/archive/refs/tags/$REF.tar.gz' \
     "$fcitx5_rime_ref" "$fcitx5_rime_sha"
 cmake_build fcitx5-rime
 stage_package fcitx5-rime "$fcitx5_rime_version" aarch64
+
+"$project/scripts/package-metadata" "$out"
 
 
 printf 'build-desktop-packages: %s packages in %s\n' \

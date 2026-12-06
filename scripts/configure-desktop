@@ -1,0 +1,204 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+fail() { printf 'configure-desktop: %s\n' "$*" >&2; exit 1; }
+[[ $# == 3 ]] || fail 'usage: configure-desktop ROOT PROFILE USERNAME'
+root=$(realpath -e -- "$1") || fail 'ROOT must exist'
+[[ -d $root && $root != / ]] || fail 'ROOT must be a staged rootfs, not /'
+profile=$2
+username=$3
+[[ $username =~ ^[a-z][a-z0-9_-]{0,30}$ && $username != root ]] || fail 'invalid username'
+case $profile in tty) exit 0 ;; kde|gnome|niri|umbriel) ;; *) fail "unknown profile: $profile" ;; esac
+[[ $EUID == 0 ]] || fail 'root is required for chroot'
+case ${SHENG_AUTOLOGIN:-false} in
+    true|1) autologin=true ;;
+    false|0) autologin=false ;;
+    *) fail 'SHENG_AUTOLOGIN must be true or false (1 or 0)' ;;
+esac
+project=$(cd -- "$(dirname -- "$0")/.." && pwd)
+assets=$project/profiles
+skel=$root/etc/skel/.config
+
+target() { chroot "$root" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C "$@"; }
+need() {
+    target /bin/sh -c 'case $1 in /*) test -x "$1" ;; *) command -v "$1" >/dev/null ;; esac' sh "$1" ||
+        fail "$profile requires executable $1 in ROOT"
+}
+need_file() { target /bin/sh -c 'test -s "$1"' sh "$1" || fail "$profile requires $1 in ROOT"; }
+
+need getent
+if target getent passwd "$username" >/dev/null; then fail "run before creating $username (uses /etc/skel)"; fi
+for program in dbus-daemon loginctl pipewire-start pipewire pipewire-pulse wireplumber daemon fcitx5; do
+    need "$program"
+done
+need /usr/libexec/iio-sensor-proxy
+need_file /usr/share/fcitx5/inputmethod/rime.conf
+for file in /etc/inittab /etc/default/pipewire /usr/share/fcitx5/addon/rime.conf \
+    /usr/share/alsa/alsa.conf.d/50-pipewire.conf /usr/share/alsa/alsa.conf.d/99-pipewire-default.conf; do
+    need_file "$file"
+done
+grep -Eq '^id:[34]:initdefault:' "$root/etc/inittab" || fail 'expected Slackware initdefault entry in /etc/inittab'
+case $profile in
+    kde)
+        need /etc/rc.d/rc.4
+        need /usr/bin/sddm
+        need startplasma-wayland
+        need_file /etc/xdg/autostart/pipewire.desktop
+        need_file /usr/share/wayland-sessions/plasma.desktop
+        need_file /usr/share/applications/org.fcitx.Fcitx5.desktop
+        need_file /etc/pam.d/sddm
+        if [[ $autologin == true ]]; then need_file /etc/pam.d/sddm-autologin; fi
+        dm=/usr/bin/sddm
+        ;;
+    gnome)
+        need /etc/rc.d/rc.4
+        need /usr/sbin/gdm
+        need gnome-session
+        need gnome-shell
+        need_file /etc/xdg/autostart/pipewire.desktop
+        need_file /usr/share/wayland-sessions/gnome.desktop
+        need_file /etc/pam.d/gdm-password
+        if [[ $autologin == true ]]; then need_file /etc/pam.d/gdm-autologin; fi
+        dm=/usr/sbin/gdm
+        ;;
+    niri|umbriel)
+        for program in /usr/bin/greetd noctalia-greeter-session noctalia-greeter-compositor noctalia-greeter \
+            noctalia kitty fuzzel dbus-run-session dbus-update-activation-environment python3 useradd usermod install "$profile"; do
+            need "$program"
+        done
+        need_file /etc/pam.d/greetd
+        target python3 -c 'from dbus.mainloop.glib import DBusGMainLoop; from gi.repository import GLib' ||
+            fail 'rotation requires dbus-python and pygobject3 with GLib introspection'
+        if [[ $profile == niri ]]; then
+            need xwayland-satellite
+            config=config.kdl
+            compositor='niri --session'
+            validator=(niri validate --config)
+        else
+            need wlr-randr
+            need start-umbriel
+            config=config.toml
+            compositor=start-umbriel
+            validator=(umbriel config validate -c)
+        fi
+        ;;
+esac
+
+if [[ $profile == niri || $profile == umbriel ]]; then
+    install -Dm644 "$assets/$profile/$config" "$skel/$profile/$config"
+    target "${validator[@]}" "/etc/skel/.config/$profile/$config" || fail "$profile rejected its Sheng configuration"
+fi
+
+install -Dm644 "$assets/common/fcitx5-profile" "$skel/fcitx5/profile"
+install -Dm755 "$assets/common/im.sh" "$root/etc/profile.d/sheng-fcitx5.sh"
+touch "$root/etc/environment"
+grep -q '^XMODIFIERS=' "$root/etc/environment" || printf '\nXMODIFIERS=@im=fcitx\n' >> "$root/etc/environment"
+grep -q '^QT_IM_MODULES=' "$root/etc/environment" || printf 'QT_IM_MODULES="wayland;fcitx"\n' >> "$root/etc/environment"
+install -d "$root/etc/alsa/conf.d"
+for file in 50-pipewire.conf 99-pipewire-default.conf; do
+    ln -sfn "/usr/share/alsa/alsa.conf.d/$file" "$root/etc/alsa/conf.d/$file"
+done
+# Slackware's pipewire-start refuses to start while the system PulseAudio service is enabled.
+if [[ -x $root/etc/rc.d/rc.pulseaudio ]]; then chmod a-x "$root/etc/rc.d/rc.pulseaudio"; fi
+install -d "$root/etc/pulse/client.conf.d"
+printf 'autospawn = no\n' > "$root/etc/pulse/client.conf.d/90-sheng-pipewire.conf"
+if [[ -f $root/etc/pulse/client.conf ]]; then
+    sed -i -E 's/^autospawn[[:space:]]*=[[:space:]]*yes([[:space:]]|$).*/autospawn = no/' "$root/etc/pulse/client.conf"
+fi
+
+case $profile in
+    kde)
+        install -Dm644 "$assets/kde/kwinrc" "$skel/kwinrc"
+        install -Dm644 "$assets/kde/org.fcitx.Fcitx5.desktop" "$skel/autostart/org.fcitx.Fcitx5.desktop"
+        install -d "$root/etc/sddm.conf.d"
+        {
+            printf '[Autologin]\nRelogin=false\n'
+            if [[ $autologin == true ]]; then printf 'User=%s\nSession=plasma.desktop\n' "$username";
+            else printf 'User=\nSession=\n'; fi
+        } > "$root/etc/sddm.conf.d/90-sheng.conf"
+        ;;
+    gnome)
+        printf 'export GTK_IM_MODULE=fcitx\nexport QT_IM_MODULE=fcitx\n' >> "$root/etc/profile.d/sheng-fcitx5.sh"
+        grep -q '^GTK_IM_MODULE=' "$root/etc/environment" || printf 'GTK_IM_MODULE=fcitx\n' >> "$root/etc/environment"
+        grep -q '^QT_IM_MODULE=' "$root/etc/environment" || printf 'QT_IM_MODULE=fcitx\n' >> "$root/etc/environment"
+        install -Dm644 "$assets/gnome/org.fcitx.Fcitx5.desktop" "$skel/autostart/org.fcitx.Fcitx5.desktop"
+        install -d "$root/etc/gdm"
+        gdm_conf=$root/etc/gdm/custom.conf
+        touch "$gdm_conf"
+        awk -v enabled="$autologin" -v user="$username" '
+            function settings() {
+                print "AutomaticLoginEnable=" enabled
+                if (enabled == "true") print "AutomaticLogin=" user
+            }
+            /^[[:space:]]*\[/ {
+                daemon = ($0 ~ /^[[:space:]]*\[daemon\][[:space:]]*$/)
+                print
+                if (daemon) { found=1; settings() }
+                next
+            }
+            daemon && /^[[:space:]]*AutomaticLogin(Enable)?[[:space:]]*=/ { next }
+            { print }
+            END { if (!found) { print "[daemon]"; settings() } }
+        ' "$gdm_conf" > "$gdm_conf.sheng"
+        install -m644 "$gdm_conf.sheng" "$gdm_conf"
+        rm "$gdm_conf.sheng"
+        ;;
+    niri|umbriel)
+        install -Dm755 "$assets/common/sheng-rotate" "$root/usr/libexec/sheng-rotate"
+        install -Dm755 "$assets/common/sheng-session-bus" "$root/usr/libexec/sheng-session-bus"
+        target getent passwd _greeter >/dev/null ||
+            target useradd -r -U -d /var/lib/noctalia-greeter -s /bin/false _greeter
+        # The greeter needs a seat but must not be permitted to log in as a desktop user.
+        if target getent group video >/dev/null; then target usermod -aG video _greeter; fi
+        if target getent group seat >/dev/null; then target usermod -aG seat _greeter; fi
+        target install -d -m750 -o _greeter /var/lib/noctalia-greeter
+        session=/usr/libexec/sheng-$profile-session
+        install -d "$root/usr/libexec" "$root/usr/share/wayland-sessions" "$root/etc/greetd"
+        cat > "$root$session" <<EOF
+#!/bin/sh
+export XDG_CURRENT_DESKTOP=$profile XDG_SESSION_TYPE=wayland
+export XDG_SESSION_DESKTOP=$profile
+. /etc/profile.d/sheng-fcitx5.sh
+if [ -z "\${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+    exec dbus-run-session -- $compositor
+fi
+exec $compositor
+EOF
+        chmod 755 "$root$session"
+        cat > "$root/usr/share/wayland-sessions/sheng-$profile.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$profile (Sheng)
+Exec=$session
+DesktopNames=$profile
+EOF
+        cat > "$root/etc/greetd/config.toml" <<EOF
+[terminal]
+vt = 7
+
+[default_session]
+command = "/usr/bin/noctalia-greeter-session -- --session sheng-$profile"
+user = "_greeter"
+EOF
+        if [[ $autologin == true ]]; then
+            cat >> "$root/etc/greetd/config.toml" <<EOF
+
+[initial_session]
+command = "$session"
+user = "$username"
+EOF
+        fi
+        ;;
+esac
+
+if [[ -n ${dm:-} ]]; then
+    printf '#!/bin/sh\nexec %s\n' "$dm" > "$root/etc/rc.d/rc.4.local"
+    chmod 755 "$root/etc/rc.d/rc.4.local"
+    runlevel=4
+else
+    runlevel=3
+fi
+sed -i -E '/^shgd:/d; s/^id:[34]:initdefault:/id:'"$runlevel"':initdefault:/' "$root/etc/inittab"
+if [[ $runlevel == 3 ]]; then
+    printf '\nshgd:3:respawn:/usr/bin/greetd\n' >> "$root/etc/inittab"
+fi

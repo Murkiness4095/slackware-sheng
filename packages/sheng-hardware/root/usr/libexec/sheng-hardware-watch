@@ -1,0 +1,21 @@
+#!/bin/sh
+# Run foreground hardware daemons with restart-on-exit and propagate shutdown.
+child=
+stop() {
+    if [ -n "$child" ]; then
+        kill "$child" 2>/dev/null || :
+        wait "$child" 2>/dev/null || :
+    fi
+    exit 0
+}
+trap stop TERM INT HUP
+while :; do
+    "$@" &
+    child=$!
+    wait "$child" || :
+    child=
+    sleep 3 &
+    child=$!
+    wait "$child" || :
+    child=
+done

@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+dbus-update-activation-environment DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP \
+    XDG_SESSION_DESKTOP XDG_SESSION_TYPE NIRI_SOCKET UMBRIEL_SOCKET
+case "${DBUS_SESSION_BUS_ADDRESS:-}" in
+    unix:path=*) bus=${DBUS_SESSION_BUS_ADDRESS#unix:path=}; bus=${bus%%,*} ;;
+    *) exit 0 ;;
+esac
+[ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "$bus" ] || exit 0
+target=$XDG_RUNTIME_DIR/bus
+[ "$bus" != "$target" ] || exit 0
+# Preserve a session bus already managed by the desktop.
+[ ! -e "$target" ] || exit 0
+ln -sfn "$bus" "$target"

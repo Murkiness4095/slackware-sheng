@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+if [ ! -c /dev/nanosic_auth ]; then modprobe hid-nanosic-wn8030 || :; fi
+while [ ! -c /dev/tee0 ] || [ ! -c /dev/nanosic_auth ] || ! pgrep -x qteesupplicant >/dev/null; do
+    sleep 1
+done
+exec /usr/bin/xiaomi_devauth

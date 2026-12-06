@@ -9,8 +9,7 @@ sheng-base: sheng-base (board integration for Xiaomi Pad 6S Pro on Slackware)
 sheng-base:
 sheng-base: U-Boot extlinux boot management (sheng-boot) with kernel fallback
 sheng-base: entries, SysVinit service control for the Sheng board daemons,
-sheng-base: first-boot root filesystem growth and the sheng-update rolling
-sheng-base: update helper.
+sheng-base: first-boot root filesystem growth and targeted reboot.
 sheng-base:
 sheng-base: Project:  https://github.com/Murkiness4095/slackware-sheng
 sheng-base:
