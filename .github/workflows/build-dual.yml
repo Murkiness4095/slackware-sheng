@@ -33,8 +33,9 @@ permissions:
 
 concurrency:
   group: build-dual-${{ github.ref }}
-  # Never cancel an in-flight kernel build; queue instead.
-  cancel-in-progress: false
+  # A superseded push cancels the older run; the kernel compiler cache
+  # is saved with if: always(), so no compile progress is lost.
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   build:

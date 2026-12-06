@@ -33,8 +33,9 @@ permissions:
 
 concurrency:
   group: build-single-${{ github.ref }}
-  # Never cancel an in-flight kernel build; queue instead.
-  cancel-in-progress: false
+  # A superseded push cancels the older run; the kernel compiler cache
+  # is saved with if: always(), so no compile progress is lost.
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   build:
@@ -44,4 +45,6 @@ jobs:
       partlabel: userdata
       username: ${{ inputs.username || 'sheng' }}
       password: ${{ inputs.password || 'sheng' }}
-      publish_repository: ${{ (github.event_name == 'push' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' }}
+      # The dual pipeline publishes the mirror; both build the same
+      # package set, so a second Pages deployment per week is waste.
+      publish_repository: false
