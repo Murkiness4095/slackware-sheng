@@ -11,6 +11,7 @@ source "$project/board/device-sources"
 source "$project/board/image-sources"
 source "$project/scripts/download"
 source "$project/scripts/slackware-bootstrap"
+source "$project/scripts/package-cache"
 
 [[ $EUID == 0 && $(uname -m) == aarch64 ]] || {
     printf 'build-packages: requires root on a native aarch64 host\n' >&2
@@ -26,6 +27,8 @@ cleanup() {
 }
 trap cleanup EXIT
 mkdir -p "$out"
+export SHENG_PACKAGE_CHECKPOINTS=${SHENG_PACKAGE_CHECKPOINTS:-$work/checkpoints}
+mkdir -p "$work/src"
 
 pack() {
     local payload=$1 name=$2 version=$3 arch=$4 tag=${5:-} build=${6:-1}
@@ -43,6 +46,12 @@ in_source() {
     local dir=$1; shift
     chroot "$buildroot" /bin/bash -ec 'cd "$1"; shift; exec "$@"' bash "/build/$dir" "$@"
 }
+common_key=$( { declare -f pack in_source; sha256sum "$project/scripts/makepkg" "$project/scripts/download" "$project/scripts/package-cache" | cut -d' ' -f1; } | sha256sum | cut -d' ' -f1)
+tree_key() {
+    tar -C "$project" --sort=name --mtime=@0 --owner=0 --group=0 -cf - "$1" | sha256sum | cut -d' ' -f1
+}
+
+kernel_recipe() {
 
 ### linux-sheng ###############################################################
 kernel_payload=$work/linux-sheng-payload
@@ -51,8 +60,12 @@ kernel_root=$work/linux-sheng
 mkdir -p "$kernel_root/usr/lib/sheng-kernel"
 cp -a "$kernel_payload/." "$kernel_root/usr/lib/sheng-kernel/"
 pack "$kernel_root" linux-sheng "$kernel_version" aarch64 sheng "$kernel_revision"
+}
+kernel_key=$(sha256sum "$project/board/kernel-sources" "$project/scripts/build-kernel" | cut -d' ' -f1 | sha256sum | cut -d' ' -f1)
+build_cached_package kernel_recipe "linux-sheng-$kernel_version-aarch64-${kernel_revision}_sheng.txz" "$out" "$common_key" "$kernel_key" "$(tree_key packages/linux-sheng)" "$(gcc --version)" "$(ld --version)" "${CROSS_COMPILE:-}"
 
 ### sheng-firmware ############################################################
+firmware_recipe() {
 firmware_root=$work/sheng-firmware
 mkdir -p "$work/src" "$firmware_root/usr/lib/firmware/updates"
 (
@@ -63,7 +76,10 @@ mkdir -p "$work/src" "$firmware_root/usr/lib/firmware/updates"
     cp -a "sheng-firmware-$firmware_commit/." "$firmware_root/usr/lib/firmware/updates/"
 )
 pack "$firmware_root" sheng-firmware "$firmware_version" noarch sheng
+}
+build_cached_package firmware_recipe "sheng-firmware-$firmware_version-noarch-1_sheng.txz" "$out" "$common_key" "$firmware_commit" "$firmware_sha" "$(tree_key packages/sheng-firmware)"
 
+slackpkg_recipe() {
 slackpkg_root=$work/slackpkgplus
 (
     cd "$work/src"
@@ -76,13 +92,19 @@ slackpkg_root=$work/slackpkgplus
     cp "$src/slack-desc" "$slackpkg_root/install/slack-desc"
 )
 pack "$slackpkg_root" 'slackpkg+' "$slackpkgplus_version" noarch sheng
+}
+build_cached_package slackpkg_recipe "slackpkg+-$slackpkgplus_version-noarch-1_sheng.txz" "$out" "$common_key" "$slackpkgplus_commit" "$slackpkgplus_sha"
 
 mkdir -p "$buildroot"
 bootstrap_slackware "$buildroot" "$slackware_series x"
 mount_target "$buildroot"
 mkdir -p "$buildroot/build" "$buildroot/stage"
+SHENG_DEVICE_SNAPSHOT=$(sha256sum "$work/CHECKSUMS.md5" | cut -d' ' -f1)
+export SHENG_DEVICE_SNAPSHOT
+native_key=$SHENG_DEVICE_SNAPSHOT
 
 # Slackware -current provides protobuf, but not the protobuf-c runtime/compiler.
+protobuf_recipe() {
 protobuf_c_root=$buildroot/stage/protobuf-c
 (
     cd "$buildroot/build"
@@ -102,9 +124,13 @@ protobuf_c_root=$buildroot/stage/protobuf-c
         'protobuf-c:' 'protobuf-c: Required by libssc.' >"$protobuf_c_root/install/slack-desc"
 )
 pack "$protobuf_c_root" protobuf-c 1.5.2 aarch64 sheng
+}
+build_cached_package protobuf_recipe protobuf-c-1.5.2-aarch64-1_sheng.txz "$out" "$common_key" "$native_key"
+protobuf_key=$(sha256sum "$out/protobuf-c-1.5.2-aarch64-1_sheng.txz" | cut -d' ' -f1)
 slackware_install "$buildroot" "$out/protobuf-c-1.5.2-aarch64-1_sheng.txz"
 
 ### libssc ####################################################################
+libssc_recipe() {
 libssc_root=$buildroot/stage/libssc
 (
     cd "$buildroot/build"
@@ -119,9 +145,13 @@ libssc_root=$buildroot/stage/libssc
         "$libssc_root/usr/lib"/python3.* "$libssc_root/usr/lib64"/python3.*
 )
 pack "$libssc_root" libssc "$libssc_version" aarch64 sheng
+}
+build_cached_package libssc_recipe "libssc-$libssc_version-aarch64-1_sheng.txz" "$out" "$common_key" "$native_key" "$libssc_commit" "$libssc_sha" "$protobuf_key" "$(tree_key packages/libssc)"
+export SHENG_LIBSSC_KEY=$(sha256sum "$out/libssc-$libssc_version-aarch64-1_sheng.txz" | cut -d' ' -f1)
 slackware_install "$buildroot" "$out/libssc-$libssc_version-aarch64-1_sheng.txz"
 
 ### xiaomi-sheng-thp ##########################################################
+thp_recipe() {
 thp_root=$buildroot/stage/xiaomi-sheng-thp
 (
     cd "$buildroot/build"
@@ -136,8 +166,11 @@ thp_root=$buildroot/stage/xiaomi-sheng-thp
     rm -rf "$thp_root/usr/lib/sheng/.unused-systemd"
 )
 pack "$thp_root" xiaomi-sheng-thp "$thp_version" aarch64 sheng
+}
+build_cached_package thp_recipe "xiaomi-sheng-thp-$thp_version-aarch64-1_sheng.txz" "$out" "$common_key" "$native_key" "$thp_commit" "$thp_sha" "$SHENG_LIBSSC_KEY" "$(tree_key packages/xiaomi-sheng-thp)"
 
 ### sheng-mipps-auth ###########################################################
+mipps_recipe() {
 mipps_root=$work/sheng-mipps-auth
 (
     cd "$work/src"
@@ -167,8 +200,11 @@ ACTION=="change", SUBSYSTEM=="power_supply", KERNEL=="qcom-battmgr-usb", ENV{POW
 RULES
 )
 pack "$mipps_root" sheng-mipps-auth "$mipps_version" aarch64 sheng
+}
+build_cached_package mipps_recipe "sheng-mipps-auth-$mipps_version-aarch64-1_sheng.txz" "$out" "$common_key" "$native_key" "$mipps_commit" "$mipps_sha" "$(tree_key packages/sheng-mipps-auth)"
 
 ### sheng-devauth #############################################################
+devauth_recipe() {
 devauth_root=$work/sheng-devauth
 (
     cd "$buildroot/build"
@@ -202,9 +238,11 @@ devauth_root=$work/sheng-devauth
     fi
 )
 pack "$devauth_root" sheng-devauth "$devauth_version" aarch64 sheng
+}
+build_cached_package devauth_recipe "sheng-devauth-$devauth_version-aarch64-1_sheng.txz" "$out" "$common_key" "$native_key" "$devauth_commit" "$devauth_sha" "$qtee_commit" "$qtee_sha" "$(tree_key packages/sheng-devauth)"
 
 ### tree packages: sheng-base, sheng-audio #####################################
-for name in sheng-base sheng-audio; do
+tree_recipe() {
     root=$work/$name
     cp -a "$project/packages/$name/root" "$root"
     case $name in
@@ -219,7 +257,11 @@ for name in sheng-base sheng-audio; do
         sheng-audio) version=1.0; arch=noarch ;;
     esac
     pack "$root" "$name" "$version" "$arch" sheng
-done
+}
+name=sheng-base
+build_cached_package tree_recipe sheng-base-1.1-aarch64-1_sheng.txz "$out" "$common_key" "$native_key" "$(tree_key packages/sheng-base)"
+name=sheng-audio
+build_cached_package tree_recipe sheng-audio-1.0-noarch-1_sheng.txz "$out" "$common_key" "$(tree_key packages/sheng-audio)"
 
 "$project/scripts/build-hardware-packages" "$buildroot" "$out"
 

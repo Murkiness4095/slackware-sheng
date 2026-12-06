@@ -7,7 +7,7 @@ source "$project/board/image-sources"
 source "$project/scripts/desktop-sources"
 source "$project/scripts/download"
 source "$project/scripts/slackware-bootstrap"
-source "$project/scripts/desktop-cache"
+source "$project/scripts/package-cache"
 
 out=$(realpath -m "${1:?usage: build-desktop-packages OUTPUT_DIR}")
 mkdir -p "$out"
@@ -24,9 +24,9 @@ mkdir "$root"
 
 bootstrap_slackware "$root" "$slackware_series x kde:extra-cmake-modules"
 snapshot=$(sha256sum "$work/CHECKSUMS.md5" | cut -d' ' -f1)
-export SHENG_DESKTOP_CACHE=${SHENG_DESKTOP_CACHE:-$work/cache}
+export SHENG_PACKAGE_CHECKPOINTS=${SHENG_PACKAGE_CHECKPOINTS:-$work/cache}
 cache_key=
-recipe_hash=$(sha256sum "$project/scripts/makepkg" "$project/scripts/desktop-cache" | cut -d' ' -f1 | sha256sum | cut -d' ' -f1)
+recipe_hash=$(sha256sum "$project/scripts/makepkg" "$project/scripts/package-cache" | cut -d' ' -f1 | sha256sum | cut -d' ' -f1)
 mount_target "$root"
 rm -f "$root/etc/resolv.conf"
 cp -L /etc/resolv.conf "$root/etc/resolv.conf"
@@ -59,7 +59,7 @@ restore_package() {
     shift 3
     local archive=$name-$version-$arch-1_sheng.txz
     cache_key=$(printf '%s\n' "$snapshot" "$recipe_hash" "$archive" "$@" | sha256sum | cut -d' ' -f1)
-    if desktop_cache_restore "$cache_key" "$archive" "$out"; then
+    if package_cache_restore "$cache_key" "$archive" "$out"; then
         printf 'Reusing %s\n' "$archive"
         slackware_install "$root" "$out/$archive" || { echo "Cached package install failed: $archive" >&2; exit 1; }
         return 0
@@ -72,7 +72,7 @@ stage_package() {
     slack_desc "$name"
     archive=$(cd "$work" && "$project/scripts/makepkg" "$stage" "$name" "$version" "$arch" 1 sheng)
     slackware_install "$root" "$archive"
-    desktop_cache_store "$cache_key" "$archive"
+    package_cache_store "$cache_key" "$archive"
     cp "$archive" "$out/"
     printf 'built %s\n' "${archive##*/}"
     rm -rf "$stage"

@@ -7,6 +7,7 @@ project=$(cd "$(dirname "$0")/.." && pwd)
 source "$project/board/hardware-sources"
 source "$project/board/device-sources"
 source "$project/scripts/download"
+source "$project/scripts/package-cache"
 root=$(realpath "$1")
 out=$(realpath -m "$2")
 assets=$project/packages/sheng-hardware
@@ -19,6 +20,7 @@ work=$(mktemp -d "$root/tmp/sheng-hardware.XXXXXXXX")
 # Use chroot-relative paths in build commands, including when ROOT is /.
 build=/tmp/${work##*/}
 trap 'rm -rf -- "$work"' EXIT
+export SHENG_PACKAGE_CHECKPOINTS=${SHENG_PACKAGE_CHECKPOINTS:-$work/checkpoints}
 jobs=${JOBS:-$(nproc)}
 target() { chroot "$root" /usr/bin/env -i HOME=/root LANG=C PATH=/usr/bin:/usr/sbin:/bin:/sbin "$@"; }
 in_source() {
@@ -39,7 +41,8 @@ pack() {
         for _ in {1..10}; do printf '%s:\n' "$name"; done
     } >"$payload/install/slack-desc"
     archive=$(cd "$work" && "$project/scripts/makepkg" "$payload" "$name" "$version" aarch64 1 sheng)
-    archives+=("$archive")
+    cp "$archive" "$out/"
+    printf 'built %s\n' "${archive##*/}"
 }
 meson_stage() {
     local name=$1; shift
@@ -59,10 +62,12 @@ qmake=/usr/lib64/qt6/bin/qmake
 target test -x "$qmake"
 target test -x /usr/libexec/fprintd
 
+snapshot=${SHENG_DEVICE_SNAPSHOT:-$(tar -C "$root/var/lib/pkgtools/packages" --sort=name --mtime=@0 --owner=0 --group=0 -cf - . | sha256sum | cut -d' ' -f1)}
+common_key=$( { declare -f pack target in_source unpack meson_stage; sha256sum "$project/scripts/makepkg" "$project/scripts/download" "$project/scripts/package-cache" | cut -d' ' -f1; } | sha256sum | cut -d' ' -f1)
+hardware_recipe() {
 stage=$work/hardware-pkg
 mkdir "$stage"
 cp -a "$assets/root/." "$stage/"
-archives=()
 
 # FastRPC listener + writable SSC registry, using the Void/Gentoo private layout.
 unpack fastrpc "$fastrpc_url" "$fastrpc_sha"
@@ -124,8 +129,12 @@ install -d "$stage/usr/lib/firmware/updates/ath12k/WCN7850/hw2.0"
 ln -s /mnt/sheng-persist/kiwi_v2/wlan_mac.bin "$stage/usr/lib/firmware/updates/ath12k/WCN7850/hw2.0/wlan_mac.bin"
 install -Dm644 "$assets/DEPENDENCIES" "$stage/usr/doc/sheng-hardware/DEPENDENCIES"
 pack sheng-hardware 1.1 "$stage" 'Sheng sensors, keyboard, charging, fingerprint and WLAN'
+}
+assets_key=$(tar -C "$assets" --sort=name --mtime=@0 --owner=0 --group=0 -cf - . | sha256sum | cut -d' ' -f1)
+build_cached_package hardware_recipe sheng-hardware-1.1-aarch64-1_sheng.txz "$out" "$common_key" "$snapshot" "$assets_key" "${SHENG_LIBSSC_KEY:-}" "$fastrpc_sha" "$registry_sha" "$sensor_proxy_sha" "$keyboard_sha" "$charger_sha" "$qtee_sha" "$libfprint_sha"
 
 # Qt6 pen UI is packaged separately so a tty image does not need to run it.
+pen_recipe() {
 unpack pen "$pen_url" "$pen_sha"
 in_source pen "$qmake" xiaomi-pen-status.pro
 in_source pen make -j "$jobs"
@@ -134,7 +143,10 @@ install -Dm755 "$work/pen/xiaomi-pen-status" "$pen_stage/usr/bin/xiaomi-pen-stat
 install -Dm644 "$work/pen/xiaomi-pen-status.desktop" "$pen_stage/usr/share/applications/xiaomi-pen-status.desktop"
 install -Dm644 "$work/pen/xiaomi-pen-status.svg" "$pen_stage/usr/share/icons/hicolor/scalable/apps/xiaomi-pen-status.svg"
 pack xiaomi-pen-status "$pen_version" "$pen_stage" 'Xiaomi Focus Pen status and pairing utility'
+}
+build_cached_package pen_recipe "xiaomi-pen-status-$pen_version-aarch64-1_sheng.txz" "$out" "$common_key" "$snapshot" "$pen_sha"
 
+qbootctl_recipe() {
 unpack qbootctl "$qbootctl_url" "$qbootctl_sha"
 mkdir -p "$work/qbootctl/scsi"
 download "$ufs_header_url" "$work/qbootctl/scsi/scsi_bsg_ufs.h" "$ufs_header_sha"
@@ -142,8 +154,5 @@ meson_stage qbootctl "-Dc_args=-I$build/qbootctl"
 install -Dm644 "$work/qbootctl/LICENSE" "$work/qbootctl/pkg/usr/doc/qbootctl-$qbootctl_version/LICENSE"
 pack qbootctl "$qbootctl_version" "$work/qbootctl/pkg" 'Qualcomm A/B slot management utility'
 
-# Publish only after every package builds; caller installs with slackware_install.
-for archive in "${archives[@]}"; do
-    cp -- "$archive" "$out/"
-    printf 'built %s\n' "${archive##*/}"
-done
+}
+build_cached_package qbootctl_recipe "qbootctl-$qbootctl_version-aarch64-1_sheng.txz" "$out" "$common_key" "$snapshot" "$qbootctl_sha" "$ufs_header_sha"

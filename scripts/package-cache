@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# A cache entry is visible only after the package has been completely built.
+package_cache_restore() {
+    local key=$1 archive=$2 destination=$3 entry
+    entry=$SHENG_PACKAGE_CHECKPOINTS/$key
+    [[ -s $entry/$archive && -s $entry/SHA256SUMS ]] || return 1
+    (cd "$entry" && [[ $(cut -c67- SHA256SUMS) == "$archive" ]] && sha256sum --strict -c SHA256SUMS >/dev/null) || return 1
+    cp "$entry/$archive" "$destination/$archive"
+}
+
+package_cache_store() {
+    local key=$1 archive=$2 entry temp
+    entry=$SHENG_PACKAGE_CHECKPOINTS/$key
+    mkdir -p "$SHENG_PACKAGE_CHECKPOINTS"
+    temp=$(mktemp -d "$SHENG_PACKAGE_CHECKPOINTS/.stage.XXXXXXXX")
+    cp "$archive" "$temp/" || { rm -rf "$temp"; return 1; }
+    (cd "$temp" && sha256sum "${archive##*/}" > SHA256SUMS) || { rm -rf "$temp"; return 1; }
+    rm -rf -- "$entry"
+    mv "$temp" "$entry"
+}
+
+# Hash the actual recipe and declared inputs, not the entire build script.
+package_recipe_key() {
+    local recipe=$1; shift
+    { declare -f "$recipe" || return 1; printf '%s\n' "$@"; } | sha256sum | cut -d' ' -f1
+}
+
+build_cached_package() {
+    local recipe=$1 archive=$2 destination=$3; shift 3
+    local key status
+    key=$(package_recipe_key "$recipe" "$archive" "$@") || return 1
+    if package_cache_restore "$key" "$archive" "$destination"; then
+        printf 'Reusing %s\n' "$archive"
+    else
+        rm -f -- "$destination/$archive" || return 1
+        "$recipe"
+        status=$?
+        if (( status != 0 )); then
+            rm -f -- "$destination/$archive"
+            return "$status"
+        fi
+        test -s "$destination/$archive" || return 1
+        package_cache_store "$key" "$destination/$archive"
+    fi
+}
