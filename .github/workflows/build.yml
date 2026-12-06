@@ -143,11 +143,38 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  # The Rime input stack, built inside a Slackware -current chroot.
+  desktop:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore the desktop packages cache
+        id: desktop
+        uses: actions/cache/restore@v4
+        with:
+          path: dist/packages-desktop
+          key: desktop-packages-${{ runner.arch }}-${{ hashFiles('scripts/desktop-sources', 'scripts/build-desktop-packages') }}
+      - name: Build the desktop packages
+        if: steps.desktop.outputs.cache-hit != 'true'
+        run: sudo -E bash scripts/build-desktop-packages dist/packages-desktop
+      - name: Save the desktop packages cache
+        if: success() && steps.desktop.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: dist/packages-desktop
+          key: desktop-packages-${{ runner.arch }}-${{ hashFiles('scripts/desktop-sources', 'scripts/build-desktop-packages') }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sheng-desktop-packages
+          path: dist/packages-desktop/
+          compression-level: 0
+          if-no-files-found: error
   # Device repository: publish the package set as a slackpkg+ mirror so
   # on-device updates (sheng-update) flow through slackpkg itself.
   mirror:
     if: inputs.publish_repository
-    needs: [packages]
+    needs: [packages, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -161,6 +188,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: sheng-packages
+          path: dist/packages
+      - uses: actions/download-artifact@v4
+        with:
+          name: sheng-desktop-packages
           path: dist/packages
       - name: Assemble the mirror
         run: bash scripts/publish-mirror dist/packages dist/mirror
@@ -176,7 +207,7 @@ jobs:
 
   image:
     name: image (${{ inputs.partlabel }}, ${{ inputs.profile }})
-    needs: [packages, uboot]
+    needs: [packages, uboot, desktop]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     env:
@@ -188,6 +219,10 @@ jobs:
         with:
           name: sheng-packages
           path: dist/packages
+      - uses: actions/download-artifact@v4
+        with:
+          name: sheng-desktop-packages
+          path: dist/packages-desktop
       - uses: actions/download-artifact@v4
         with:
           name: uboot-${{ inputs.partlabel }}
@@ -258,6 +293,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: flash-${{ inputs.partlabel }}-${{ inputs.profile }}
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: sheng-desktop-packages
           path: release
       - name: Checksum the assets
         run: (cd release && sha256sum ./* > RELEASE_SHA256SUMS)

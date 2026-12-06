@@ -14,7 +14,7 @@ on:
       profile:
         description: Desktop profile
         type: choice
-        options: [tty, kde, niri, umbriel]
+        options: [tty, kde, niri, umbriel, gnome]
         default: tty
       test_all_desktops:
         description: Build all registered desktops independently

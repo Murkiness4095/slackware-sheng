@@ -142,12 +142,44 @@ printf '%s\n' "${slackware_skip[@]}" >"$root/etc/slackpkg/blacklist"
 # makes the Sheng repo win for every package it owns. The repo is
 # transport-verified only (GitHub Pages over TLS), so disable the GPG
 # gate that the official mirror would otherwise enforce on every run.
-cat >"$root/etc/slackpkg/slackpkgplus.conf" <<'EOF'
+# Graphical profiles also track the lngn third-party repositories, so
+# niri/umbriel/gnome packages keep rolling through slackpkg too.
+lang_sources() {
+    case $profile in
+        niri) printf ' niriwm noctalia hyprwm dux' ;;
+        umbriel) printf ' noctalia hyprwm dux' ;;
+        gnome) printf ' gnome' ;;
+        *) printf '' ;;
+    esac
+}
+lang_priority() {
+    case $profile in
+        niri) printf ' niriwm noctalia hyprwm dux' ;;
+        umbriel) printf ' noctalia hyprwm dux' ;;
+        gnome) printf ' gnome' ;;
+        *) printf '' ;;
+    esac
+}
+lang_mirrors() {
+    case $profile in
+        niri)
+            printf "MIRRORPLUS['niriwm']=%s/niriwm/\nMIRRORPLUS['noctalia']=%s/noctalia/\nMIRRORPLUS['hyprwm']=%s/hyprwm/\nMIRRORPLUS['dux']=%s/dux/\n" \
+                "$lngn_base" "$lngn_base" "$lngn_base" "$lngn_base"
+            ;;
+        umbriel)
+            printf "MIRRORPLUS['noctalia']=%s/noctalia/\nMIRRORPLUS['hyprwm']=%s/hyprwm/\nMIRRORPLUS['dux']=%s/dux/\n" \
+                "$lngn_base" "$lngn_base" "$lngn_base"
+            ;;
+        gnome)
+            printf "MIRRORPLUS['gnome']=%s/gnome/\n" "$lngn_base"
+            ;;
+    esac
+}
 SLACKPKGPLUS=on
-REPOPLUS=( sheng )
-PKGS_PRIORITY=( sheng )
+REPOPLUS=( sheng$(lang_sources) )
+PKGS_PRIORITY=( sheng$(lang_priority) )
 MIRRORPLUS['sheng']=https://murkiness4095.github.io/slackware-sheng/
-STRICTGPG=off
+$(lang_mirrors)STRICTGPG=off
 GREYLIST=off
 WGETOPTS="--timeout=20 --tries=3"
 EOF
@@ -162,15 +194,180 @@ device_packages=("$project/dist/packages"/*_sheng.txz)
     printf 'build-rootfs: no device packages in dist/packages\n' >&2
     exit 1
 }
-for package in "${device_packages[@]}"; do
-    tar -C "$root" -xpf "$package"
-    if [[ -f $root/install/doinst.sh ]]; then
-        chroot "$root" /bin/bash -c 'cd / && ./install/doinst.sh' ||
-            printf 'build-rootfs: doinst.sh failed for %s\n' "${package##*/}" >&2
-    fi
-    rm -rf "$root/install"
-done
+if [[ $profile == tty ]]; then
+    # The TTY image does not carry the graphical package set.
+    filtered=()
+    for package in "${device_packages[@]}"; do
+        case ${package##*/} in
+            librime-*|fcitx5-rime-*|rime-data-*|opencc-*|leveldb-*|yaml-cpp-*) continue ;;
+        esac
+        filtered+=("$package")
+    done
+    device_packages=("${filtered[@]}")
+fi
+install_local_packages() {
+    # install_local_packages PACKAGE... — tar + doinst, the build-rootfs way.
+    local package
+    for package in "$@"; do
+        tar -C "$root" -xpf "$package"
+        if [[ -f $root/install/doinst.sh ]]; then
+            chroot "$root" /bin/bash -c 'cd / && ./install/doinst.sh' ||
+                printf 'build-rootfs: doinst.sh failed for %s\n' "${package##*/}" >&2
+        fi
+        rm -rf "$root/install"
+    done
+}
+install_local_packages "${device_packages[@]}"
 chroot "$root" /sbin/ldconfig 2>/dev/null || true
+
+### graphical profile packages ############################################
+if [[ $profile != tty ]]; then
+    # The Rime input stack built by this project.
+    desktop_packages=("$project/dist/packages-desktop"/*_sheng.txz)
+    (( ${#desktop_packages[@]} > 0 )) || {
+        printf 'build-rootfs: no desktop packages in dist/packages-desktop\n' >&2
+        exit 1
+    }
+    install_local_packages "${desktop_packages[@]}"
+    chroot "$root" /sbin/ldconfig 2>/dev/null || true
+fi
+
+### lngn third-party binary repositories ###################################
+lngn_fetch() {
+    # lngn_fetch REPO PACKAGE... — fetch from a lngn repository, verified
+    # against its live CHECKSUMS.md5, cached, and installed into the root.
+    local repo=$1
+    shift
+    local base=$lngn_base/$repo
+    local checksums=$work/lngn-$repo.md5
+    curl -fsSL --retry 3 -o "$checksums" "$base/CHECKSUMS.md5"
+    local package md5 file cached
+    for package in "$@"; do
+        md5=$(grep -E "  \./$package\$" "$checksums" | awk '{print $1}')
+        [[ -n $md5 ]] || {
+            printf 'build-rootfs: %s not in the %s repository\n' "$package" "$repo" >&2
+            exit 1
+        }
+        file=$work/$package
+        cached=
+        if [[ -n ${SHENG_PACKAGE_CACHE:-} && -f $SHENG_PACKAGE_CACHE/lngn/$package ]] &&
+            echo "$md5  $SHENG_PACKAGE_CACHE/lngn/$package" | md5sum -c - >/dev/null 2>&1; then
+            cp "$SHENG_PACKAGE_CACHE/lngn/$package" "$file"
+            cached=yes
+        else
+            curl -fsSL --retry 3 -o "$file" "$base/$package"
+        fi
+        echo "$md5  $file" | md5sum -c - >/dev/null
+        [[ -n $cached ]] || [[ -z ${SHENG_PACKAGE_CACHE:-} ]] ||
+            { mkdir -p "$SHENG_PACKAGE_CACHE/lngn"; cp "$file" "$SHENG_PACKAGE_CACHE/lngn/"; }
+        install_local_packages "$file"
+    done
+    chroot "$root" /sbin/ldconfig 2>/dev/null || true
+}
+
+case $profile in
+    niri)
+        lngn_fetch niriwm "${lngn_niri_packages[@]}" "${lngn_common_packages[@]}"
+        ;;
+    umbriel)
+        lngn_fetch noctalia "${lngn_umbriel_packages[@]}" "${lngn_common_packages[@]}"
+        ;;
+    gnome)
+        # The whole rolling GNOME 51 stack, exactly as the repository
+        # ships it (it carries its own SysVinit session glue).
+        mapfile -t gnome_packages < <(
+            curl -fsSL --retry 3 "$lngn_base/gnome/PACKAGES.TXT" |
+                grep '^PACKAGE NAME' | awk '{print $3}'
+        )
+        (( ${#gnome_packages[@]} > 0 )) || {
+            printf 'build-rootfs: empty lngn gnome repository listing\n' >&2
+            exit 1
+        }
+        lngn_fetch gnome "${gnome_packages[@]}"
+        ;;
+esac
+
+### input method ############################################################
+if [[ $profile != tty ]]; then
+    # fcitx5 + rime for every graphical profile.
+    cat >"$root/etc/profile.d/im.sh" <<'EOF'
+export GTK_IM_MODULE=fcitx
+export QT_IM_MODULE=fcitx
+export XMODIFIERS=@im=fcitx
+EOF
+    install -d "$root/etc/xdg/autostart"
+    cat >"$root/etc/xdg/autostart/org.fcitx.Fcitx5.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Fcitx 5
+Exec=fcitx5
+X-GNOME-Autostart-enabled=true
+EOF
+fi
+
+### login managers ##########################################################
+case $profile in
+    niri|umbriel)
+        # greetd + the Noctalia greeter front end (the lngn binaries).
+        chroot "$root" /usr/sbin/groupadd -f _greeter
+        chroot "$root" /usr/sbin/useradd -r -g _greeter -d /var/lib/noctalia-greeter \
+            -s /bin/false _greeter 2>/dev/null ||
+            printf 'build-rootfs: _greeter user already present\n' >&2
+        install -d -m750 "$root/var/lib/noctalia-greeter"
+        chroot "$root" /bin/chown _greeter:_greeter /var/lib/noctalia-greeter
+        install -d "$root/etc/greetd"
+        cat >"$root/etc/greetd/config.toml" <<EOF
+[terminal]
+vt = 7
+
+[default_session]
+command = "/usr/bin/noctalia-greeter-session -- --session $profile"
+user = "_greeter"
+EOF
+        if [[ $profile == umbriel ]]; then
+            # The lngn umbriel package ships no session desktop file.
+            install -d "$root/usr/share/wayland-sessions"
+            cat >"$root/usr/share/wayland-sessions/umbriel.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Umbriel
+Exec=start-umbriel
+EOF
+        fi
+        cat >"$root/etc/rc.d/rc.greetd" <<'EOF'
+#!/bin/sh
+# greetd: minimal login manager for Wayland (SysVinit glue).
+case "$1" in
+  start)
+    if [ -x /usr/bin/greetd ]; then
+      echo "Starting greetd:  /usr/bin/greetd"
+      /usr/bin/greetd >/dev/null 2>&1 &
+    fi
+    ;;
+  stop)
+    killall greetd 2>/dev/null
+    ;;
+  restart)
+    $0 stop
+    sleep 1
+    $0 start
+    ;;
+  *)
+    echo "Usage: $0 {start|stop|restart}"
+    ;;
+esac
+EOF
+        chmod 755 "$root/etc/rc.d/rc.greetd"
+        # Slackware's rc.local runs after everything else is up.
+        grep -q 'rc.greetd' "$root/etc/rc.d/rc.local" 2>/dev/null ||
+            printf '\n# Wayland login manager\nif [ -x /etc/rc.d/rc.greetd ]; then\n  /etc/rc.d/rc.greetd start\nfi\n' \
+                >>"$root/etc/rc.d/rc.local"
+        ;;
+    kde|gnome)
+        # Slackware's stock rc.4 finds sddm/gdm and inittab boots to it.
+        sed -i 's/^id:3:initdefault:/id:4:initdefault:/' "$root/etc/inittab"
+        ;;
+esac
 
 ### boot entries with kernel fallback #####################################
 release=$(<"$root/usr/lib/sheng-kernel/release")
