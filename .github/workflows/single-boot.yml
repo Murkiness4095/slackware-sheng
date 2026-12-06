@@ -8,26 +8,22 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: Desktop profile
+        description: Image profile
         type: choice
-        options: [tty, kde, niri, umbriel, gnome]
+        options: [tty, kde, gnome, niri, umbriel]
         default: tty
       username:
-        description: First user name
+        description: Login account
         type: string
         default: sheng
-      autologin:
-        description: Enable automatic login for graphical profiles
+      password:
+        description: Login password (visible in workflow run metadata)
+        type: string
+        default: sheng
+      use_custom_password:
+        description: Use the SHENG_IMAGE_PASSWORD repository secret
         type: boolean
-        default: true
-      hostname:
-        description: Hostname
-        type: string
-        default: slackware-sheng
-      locale:
-        description: System locale
-        type: string
-        default: en_US.UTF-8
+        default: false
 
 permissions:
   contents: read
@@ -45,8 +41,6 @@ jobs:
       profile: ${{ inputs.profile || 'tty' }}
       partlabel: userdata
       username: ${{ inputs.username || 'sheng' }}
-      autologin: ${{ github.event_name != 'workflow_dispatch' || inputs.autologin }}
-      hostname: ${{ inputs.hostname || 'slackware-sheng' }}
-      locale: ${{ inputs.locale || 'en_US.UTF-8' }}
+      use_custom_password: ${{ inputs.use_custom_password || false }}
     secrets:
-      password: ${{ github.event_name == 'workflow_dispatch' && secrets.SHENG_PASSWORD || '' }}
+      password: ${{ inputs.use_custom_password && secrets.SHENG_IMAGE_PASSWORD || '' }}

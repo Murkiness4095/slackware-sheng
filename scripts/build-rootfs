@@ -12,6 +12,9 @@ out=$(realpath -m "${1:?usage: build-rootfs OUTPUT_DIR PARTLABEL [USERNAME] [PAS
 partlabel=${2:?usage: build-rootfs OUTPUT_DIR PARTLABEL [USERNAME] [PASSWORD] [PROFILE]}
 username=${3:-sheng}
 password=${4:-sheng}
+if [[ $password == - ]]; then
+    IFS= read -r password || { echo 'build-rootfs: missing password on stdin' >&2; exit 1; }
+fi
 profile=${5:-tty}
 
 [[ $partlabel == linux || $partlabel == userdata ]] || {

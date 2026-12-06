@@ -14,6 +14,9 @@ on:
       username:
         type: string
         default: sheng
+      use_custom_password:
+        type: boolean
+        default: false
       autologin:
         type: boolean
         default: true
@@ -417,17 +420,20 @@ jobs:
         id: rootfs
         env:
           SHENG_USERNAME: ${{ inputs.username || 'sheng' }}
-          SHENG_PASSWORD: ${{ secrets.password || 'sheng' }}
+          SHENG_IMAGE_PASSWORD: ${{ secrets.password }}
+          SHENG_USE_CUSTOM_PASSWORD: ${{ inputs.use_custom_password }}
           SHENG_AUTOLOGIN: ${{ inputs.autologin }}
           SHENG_HOSTNAME: ${{ inputs.hostname }}
           SHENG_LOCALE: ${{ inputs.locale }}
           SHENG_SLACKWARE_MANIFEST_SHA256: ${{ needs.slackware.outputs.manifest-sha256 }}
         run: |
+          password=$(scripts/resolve-image-password)
+          unset SHENG_IMAGE_PASSWORD
           mkdir -p dist/image .cache/sheng/slackware
-          sudo TMPDIR=/tmp SHENG_PACKAGE_CACHE="$PWD/.cache/sheng/slackware" \
+          printf '%s\n' "$password" | sudo -n TMPDIR=/tmp SHENG_PACKAGE_CACHE="$PWD/.cache/sheng/slackware" \
             SHENG_SLACKWARE_MANIFEST_SHA256="$SHENG_SLACKWARE_MANIFEST_SHA256" \
             SHENG_AUTOLOGIN="$SHENG_AUTOLOGIN" SHENG_HOSTNAME="$SHENG_HOSTNAME" SHENG_LOCALE="$SHENG_LOCALE" \
-            bash scripts/build-rootfs dist/image "$PARTLABEL" "$SHENG_USERNAME" "$SHENG_PASSWORD" "$PROFILE"
+            bash scripts/build-rootfs dist/image "$PARTLABEL" "$SHENG_USERNAME" - "$PROFILE"
       - name: Reclaim root-owned build output
         id: reclaim
         if: ${{ !cancelled() && (steps.rootfs.outcome == 'success' || steps.rootfs.outcome == 'failure') }}

@@ -48,6 +48,6 @@ Targeted reboot follows the normal SysVinit shutdown sequence. A guarded hook in
 
 ## Custom images
 
-Manual builds support desktop, autologin, username, hostname and locale inputs. Set an optional disposable initial password in the `SHENG_PASSWORD` repository secret. Images still contain the password hash. If Slackware's package manifest changes mid-build, rerun the entire workflow.
+Manual builds let you choose the image profile, username and initial password. Enter a password in the form or select secret mode; see the [build guide](build.en.md#github-actions). If Slackware's package manifest changes mid-build, rerun the entire workflow.
 
 See [hardware validation](hardware.en.md) for remaining device checks.

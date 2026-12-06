@@ -133,11 +133,12 @@ fi
 yaml_key=$cache_key
 
 ### librime ################################################################
-if ! restore_package librime "$librime_version" aarch64 "$librime_sha" librime-v1 "$opencc_key" "$leveldb_key" "$yaml_key"; then
+if ! restore_package librime "$librime_version" aarch64 "$librime_sha" librime-v2 "$opencc_key" "$leveldb_key" "$yaml_key"; then
 stage=$root/tmp/stage-librime
 mkdir -p "$stage"
 fetch_source librime 'https://github.com/rime/librime/archive/refs/tags/$REF.tar.gz' \
     "$librime_ref" "$librime_sha"
+sed -i '/^#include <rime\/build_config.h>/a #include <rime_api.h>' "$root/build/librime/src/rime/common.h"
 cmake_build librime -DBUILD_SHARED_LIBS=ON -DBUILD_TEST=OFF -DENABLE_LOGGING=OFF
 stage_package librime "$librime_version" aarch64
 fi

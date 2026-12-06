@@ -9,17 +9,16 @@
 | `single-boot.yml` | `userdata` | `flash-userdata-<profile>` |
 | `dual-boot.yml` | `linux` | `flash-linux-<profile>` |
 
-push / PR 默认构建 TTY。双系统主分支 push 另发布签名软件包仓库；手动运行可选择 `publish_repository`。不进行定时依赖更新或 Release 发布。
+push / PR 默认构建 TTY。双系统主分支 push 另发布签名软件包仓库，不进行定时依赖更新或 Release 发布。
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
 | `profile` | `tty` | `tty`、`kde`、`gnome`、`niri`、`umbriel` |
 | `username` | `sheng` | 初始普通用户 |
-| `autologin` | `true` | 图形登录管理器自动登录，TTY 不受影响 |
-| `hostname` | `slackware-sheng` | 主机名 |
-| `locale` | `en_US.UTF-8` | 系统 locale，例如 `zh_CN.UTF-8` |
+| `password` | `sheng` | 初始登录密码，在运行元数据中可见 |
+| `use_custom_password` | `false` | 改用仓库 Secret |
 
-手动运行可使用仓库 secret `SHENG_PASSWORD` 设置初始密码；未设置时为 `sheng`。镜像包含密码哈希，请使用一次性密码。
+表单密码以明文保留在运行元数据中，仅使用一次性密码。勾选 `use_custom_password` 后使用仓库 Secret `SHENG_IMAGE_PASSWORD`，缺少 Secret 则报错。镜像包含密码哈希。
 
 ## 构建链路
 

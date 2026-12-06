@@ -9,17 +9,16 @@
 | `single-boot.yml` | `userdata` | `flash-userdata-<profile>` |
 | `dual-boot.yml` | `linux` | `flash-linux-<profile>` |
 
-Pushes and PRs build TTY by default. Main-branch dual-boot pushes also publish the signed package repository; manual runs offer `publish_repository`. No scheduled source updates or Releases.
+Pushes and PRs build TTY by default. Main-branch dual-boot pushes also publish the signed package repository. There are no scheduled source updates or Releases.
 
 | Input | Default | Description |
 | --- | --- | --- |
 | `profile` | `tty` | `tty`, `kde`, `gnome`, `niri`, `umbriel` |
 | `username` | `sheng` | Initial regular user |
-| `autologin` | `true` | Graphical login only; does not affect TTY |
-| `hostname` | `slackware-sheng` | Hostname |
-| `locale` | `en_US.UTF-8` | System locale, e.g. `zh_CN.UTF-8` |
+| `password` | `sheng` | Initial login password, visible in run metadata |
+| `use_custom_password` | `false` | Use the repository secret instead |
 
-An optional repository secret `SHENG_PASSWORD` sets the initial password on manual runs; otherwise it is `sheng`. Images contain the password hash, so use a disposable password.
+Form passwords are stored in plaintext in run metadata. Use a disposable password. Selecting `use_custom_password` uses the `SHENG_IMAGE_PASSWORD` repository secret and fails if it is missing. Images contain the password hash.
 
 ## Build pipeline
 
