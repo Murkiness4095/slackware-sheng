@@ -47,19 +47,21 @@ jobs:
             build-essential bc bison flex libelf-dev libssl-dev zstd kmod ccache \
             meson ninja-build pkg-config libglib2.0-dev libqmi-glib-dev \
             libprotobuf-c-dev protobuf-c-compiler python3
-      - name: Cache the device packages
+      - name: Restore the device packages cache
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: dist/packages
           key: packages-${{ runner.arch }}-${{ hashFiles('board/kernel-sources', 'board/device-sources', 'scripts/build-kernel', 'scripts/build-packages', 'packages/**') }}
       - name: Restore the kernel compiler cache
+        id: ccache
         if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: .ccache
-          key: ccache-${{ runner.arch }}-${{ hashFiles('board/kernel-sources') }}
+          key: ccache-${{ runner.arch }}-${{ hashFiles('board/kernel-sources') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
+            ccache-${{ runner.arch }}-${{ hashFiles('board/kernel-sources') }}-
             ccache-${{ runner.arch }}-
       - name: Build the Sheng packages
         if: steps.cache.outputs.cache-hit != 'true'
@@ -67,7 +69,20 @@ jobs:
           mkdir -p dist/packages
           CCACHE_DIR="$PWD/.ccache" ccache -M 5G -c >/dev/null 2>&1 || true
           CCACHE_DIR="$PWD/.ccache" bash scripts/build-packages dist/packages
-          ccache -s >/dev/null 2>&1 || true
+      - name: Save the kernel compiler cache
+        # Save even when a later package fails, so a rerun skips the
+        # long kernel compile instead of repeating it.
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.arch }}-${{ hashFiles('board/kernel-sources') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Save the device packages cache
+        if: success() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: dist/packages
+          key: packages-${{ runner.arch }}-${{ hashFiles('board/kernel-sources', 'board/device-sources', 'scripts/build-kernel', 'scripts/build-packages', 'packages/**') }}
       - name: Verify the package set
         run: |
           test -f dist/packages/PACKAGES.TXT
@@ -129,11 +144,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             e2fsprogs android-sdk-libsparse-utils
-      - name: Cache the Slackware -current package downloads
-        uses: actions/cache@v4
+      - name: Restore the Slackware -current package downloads
+        uses: actions/cache/restore@v4
         with:
           path: .cache/sheng/slackware
           key: slackware-current-${{ runner.arch }}
+          restore-keys: |
+            slackware-current-${{ runner.arch }}-
       - name: Build the Slackware Sheng root filesystem
         env:
           SHENG_USERNAME: ${{ inputs.username || 'sheng' }}
@@ -147,8 +164,16 @@ jobs:
           # Loop mounts and chroot need root.
           sudo -E SHENG_PACKAGE_CACHE="$PWD/.cache/sheng/slackware" \
             bash scripts/build-rootfs dist/image "$PARTLABEL" "$SHENG_USERNAME" "$SHENG_PASSWORD"
-          sudo chown -R "$(id -u):$(id -g)" dist/image
-          unset SHENG_PASSWORD
+      - name: Reclaim root-owned build output
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" dist/image .cache/sheng
+      - name: Save the Slackware -current package downloads
+        # Keep the downloaded .t?z set even when the rootfs build fails late.
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/sheng/slackware
+          key: slackware-current-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Assemble the flash bundle
         run: |
           cp dist/uboot/uboot-userdata.img dist/image/
