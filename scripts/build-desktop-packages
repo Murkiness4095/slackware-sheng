@@ -32,7 +32,7 @@ mkdir "$root"
 ### Slackware build chroot ################################################
 suite_url=${slackware_mirror%/}/$slackware_suite
 build_series="a ap d l n x"
-skip_re='^(kernel_armv8|kernel-firmware|kernel-headers|kernel-source)$'
+skip_re='kernel_armv8|kernel-firmware|kernel-headers|kernel-source'
 
 curl -fsSL --retry 3 -o "$work/CHECKSUMS.md5" "$suite_url/CHECKSUMS.md5"
 packages=()
