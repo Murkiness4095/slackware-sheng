@@ -290,5 +290,51 @@ jobs:
           compression-level: 6
           if-no-files-found: error
 
-  # (releases are published by release-images.yml after the run completes)
 
+  # One inline release per successful push/schedule build: no separate
+  # workflow_run job, so the Actions list never grows extra entries.
+  release:
+    if: >-
+      !cancelled() && github.event_name != 'workflow_dispatch' &&
+      github.event_name != 'pull_request' &&
+      needs.image.result == 'success'
+    needs: [image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sheng-packages
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: sheng-desktop-packages
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: flash-${{ inputs.partlabel }}-${{ inputs.profile }}
+          path: release
+      - name: Checksum the assets
+        run: (cd release && sha256sum ./* > RELEASE_SHA256SUMS)
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="sheng-${{ inputs.profile }}-${{ inputs.partlabel }}-$(date -u +%Y%m%d%H%M)"
+          case "${{ inputs.partlabel }}" in
+            linux) layout="dual boot (Android stays on slot A)" ;;
+            userdata) layout="single boot (wipes Android)" ;;
+          esac
+          gh release create "$tag" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Slackware Sheng $tag (${{ inputs.profile }})" \
+            --notes "Slackware AArch64 -current for the Xiaomi Pad 6S Pro (sheng).
+
+          Profile: \`${{ inputs.profile }}\` · Layout: $layout
+
+          * \`uboot-${{ inputs.partlabel }}.img\` + \`rootfs-${{ inputs.partlabel }}-*.img\`: flash with the $layout steps in docs/install.md
+          * \`*_sheng.txz\`: device packages; on-device updates flow through slackpkg+ instead
+
+          Flash instructions: docs/install.md. Rolling updates: docs/updates.md."
