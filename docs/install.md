@@ -47,6 +47,14 @@ fastboot reboot
 fastboot set_active a && fastboot reboot
 ```
 
+系统内进 fastboot / recovery：
+
+```sh
+sudo sheng-reboot bootloader   # 重启进 fastboot（相当于 fastboot reboot bootloader）
+sudo sheng-reboot recovery     # 重启进 recovery/bootmenu
+```
+走的是 SysVinit 正常关机路径（rc.local_shutdown 钩子），不是硬切电源。
+
 ## 单系统
 
 ```sh

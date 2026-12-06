@@ -1,0 +1,15 @@
+# Sheng targeted reboot (bootloader/recovery) — appended to
+# /etc/rc.d/rc.local_shutdown, Slackware's own local shutdown hook.
+# rc.6 runs this with "stop" after services are down but before it
+# unmounts the filesystems, so finish that hygiene here and hand the
+# reboot to the kernel with the target string.
+if [ -r /run/sheng-reboot/target ]; then
+  read -r sheng_target < /run/sheng-reboot/target
+  case "$sheng_target" in
+    bootloader|recovery)
+      sync
+      /bin/umount -v -a -r -t no,proc,sysfs,devtmpfs,devpts,run 2> /dev/null
+      exec /usr/libexec/sheng-restart2 "$sheng_target"
+      ;;
+  esac
+fi

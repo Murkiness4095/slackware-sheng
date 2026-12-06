@@ -19,10 +19,16 @@ chmod 755 etc/rc.d/rc.sheng-services usr/bin/sheng-boot usr/bin/sheng-update usr
 # Start board services early in multi-user mode.
 chmod 755 etc/rc.d/rc.local
 
-# Targeted reboot hook: rc.6 runs this just before its final reboot
-# syscall, turning a pending `sheng-reboot bootloader|recovery` into a
-# RESTART2 reboot with the target string.
-if ! grep -q '^# Sheng targeted reboot' etc/rc.d/rc.6 2>/dev/null; then
-  sed -i 's@^if \[ "$shutdown_command" = "reboot" \]; then$@# Sheng targeted reboot (bootloader/recovery)\nif [ -r /run/sheng-reboot/target ]; then\n  read -r sheng_target < /run/sheng-reboot/target\n  case "$sheng_target" in\n    bootloader|recovery)\n      /usr/libexec/sheng-restart2 "$sheng_target"\n      ;;\n  esac\nfi\n\nif [ "$shutdown_command" = "reboot" ]; then@' etc/rc.d/rc.6
+# Targeted reboot: rc.6 runs rc.local_shutdown (Slackware's own local
+# shutdown hook) after the services are down; the fragment there turns
+# a pending `sheng-reboot bootloader|recovery` into a RESTART2 reboot
+# with the target string. No rc.6 patching involved.
+if ! grep -q '^# Sheng targeted reboot' etc/rc.d/rc.local_shutdown 2>/dev/null; then
+  if [ ! -e etc/rc.d/rc.local_shutdown ]; then
+    printf '#!/bin/sh\n' > etc/rc.d/rc.local_shutdown
+  fi
+  cat usr/share/sheng/rc.local_shutdown.sheng >> etc/rc.d/rc.local_shutdown
 fi
+rm -f usr/share/sheng/rc.local_shutdown.sheng
+chmod 755 etc/rc.d/rc.local_shutdown
 
