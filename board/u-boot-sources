@@ -10,7 +10,5 @@ zig_version=0.15.2
 zig_url=https://ziglang.org/download/0.15.2/zig-aarch64-linux-0.15.2.tar.xz
 zig_sha=958ed7d1e00d0ea76590d27666efbf7a932281b3d7ba0c6b01b0ff26498f667f
 
-# mkbootimg (AOSP packaging script, standalone Python). ABL only accepts an
-# Android v2 boot image; U-Boot rides inside as the "kernel".
 mkbootimg_commit=17cea80bd5af64e45cdf9e263cad7555030e0e86
-mkbootimg_sha=3d31fc13c424e54a06bbaa20de730f4239d53408ee6b36182adf525360e75379
+mkbootimg_sha=807813ce7f7a4619ff5d6f3c9e0dae88565e377469a2f0e8e2fc521fe481f472
