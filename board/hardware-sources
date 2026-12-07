@@ -23,5 +23,6 @@ libfprint_sha=ff582708be7844982ba76db5736aecde4ab281385fbb55b99af5f74bb1484b52
 qbootctl_version=0.2.2
 qbootctl_url=https://codeload.github.com/linux-msm/qbootctl/tar.gz/refs/tags/0.2.2
 qbootctl_sha=e66b361f86fac413f6a96974b4045a1fbc385f9eb6cee7fa8a26e0ca77c74a51
-ufs_header_url='https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/plain/include/uapi/scsi/scsi_bsg_ufs.h?h=v6.12'
+# kernel.googlesource.com serves file contents base64-encoded with ?format=TEXT.
+ufs_header_url='https://kernel.googlesource.com/pub/scm/linux/kernel/git/torvalds/linux/+/v6.12/include/uapi/scsi/scsi_bsg_ufs.h?format=TEXT'
 ufs_header_sha=b4732ff72f8148b63b1cbf6a0f1a73e409cea9592dc90f4cde18dee6ffdb04e6

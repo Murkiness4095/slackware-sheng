@@ -33,6 +33,14 @@ unpack() {
     mkdir "$work/$name"
     tar -xf "$work/$name.tarball" --strip-components=1 -C "$work/$name"
 }
+download_base64() {
+    local url=$1 file=$2 sha=$3
+    curl -fL --connect-timeout 15 --max-time 120 --retry 5 --retry-delay 2 \
+        --retry-all-errors -o "$file.b64" "$url"
+    base64 -d "$file.b64" >"$file"
+    rm -f "$file.b64"
+    printf '%s  %s\n' "$sha" "$file" | sha256sum -c -
+}
 pack() {
     local name=$1 version=$2 payload=$3 description=$4 archive
     mkdir -p "$payload/install"
@@ -149,7 +157,7 @@ build_cached_package pen_recipe "xiaomi-pen-status-$pen_version-aarch64-1_sheng.
 qbootctl_recipe() {
 unpack qbootctl "$qbootctl_url" "$qbootctl_sha"
 mkdir -p "$work/qbootctl/scsi"
-download "$ufs_header_url" "$work/qbootctl/scsi/scsi_bsg_ufs.h" "$ufs_header_sha"
+download_base64 "$ufs_header_url" "$work/qbootctl/scsi/scsi_bsg_ufs.h" "$ufs_header_sha"
 meson_stage qbootctl "-Dc_args=-I$build/qbootctl"
 install -Dm644 "$work/qbootctl/LICENSE" "$work/qbootctl/pkg/usr/doc/qbootctl-$qbootctl_version/LICENSE"
 pack qbootctl "$qbootctl_version" "$work/qbootctl/pkg" 'Qualcomm A/B slot management utility'
