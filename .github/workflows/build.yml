@@ -87,6 +87,8 @@ jobs:
           printf 'device-inputs=%s\n' \
             "$(printf '%s\n' "$slackware_mirror" "$slackware_suite" "$slackware_series" | sha256sum | cut -d' ' -f1)" \
             >> "$GITHUB_OUTPUT"
+      - name: Validate every image profile
+        run: scripts/check-profiles "$RUNNER_TEMP/CHECKSUMS.md5"
 
   packages:
     needs: slackware

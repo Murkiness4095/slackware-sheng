@@ -41,7 +41,7 @@ concurrency:
 
 jobs:
   profiles:
-    if: ${{ inputs.test_all_desktops }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_all_desktops }}
     runs-on: ubuntu-latest
     outputs:
       profiles: ${{ steps.list.outputs.profiles }}
@@ -56,7 +56,7 @@ jobs:
 
   desktop-matrix:
     needs: profiles
-    if: ${{ inputs.test_all_desktops }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_all_desktops }}
     strategy:
       fail-fast: false
       matrix:

@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# check-profiles MANIFEST
+# Validate every image profile against a Slackware CHECKSUMS.md5 manifest.
+set -euo pipefail
+
+project=$(cd "$(dirname "$0")/.." && pwd)
+manifest=${1:?usage: check-profiles CHECKSUMS.md5}
+source "$project/board/image-sources"
+source "$project/scripts/slackware-bootstrap"
+source "$project/scripts/slackware-profile"
+
+base_series=$slackware_series
+base_skip=("${slackware_skip[@]}")
+failed=0
+while IFS= read -r profile; do
+    slackware_series=$base_series
+    slackware_skip=("${base_skip[@]}")
+    slackware_profile_selection "$profile"
+    for selection in $slackware_series; do
+        series=${selection%%:*}
+        if [[ $selection == *:* ]]; then
+            package=${selection#*:}
+            if ! select_series "$manifest" "$series" "$package" >/dev/null; then
+                printf 'check-profiles: %s needs %s from series %s\n' "$profile" "$package" "$series" >&2
+                failed=1
+            fi
+        elif ! select_series "$manifest" "$series" >/dev/null; then
+            printf 'check-profiles: %s needs series %s\n' "$profile" "$series" >&2
+            failed=1
+        fi
+    done
+done < <("$project/scripts/desktop-profiles")
+exit "$failed"
