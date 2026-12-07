@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# smoke-profile ROOT PROFILE
+# Validate the files, packages, services and session entry points that make a
+# profile usable. Runs before image assembly so check-only builds exercise it.
+set -euo pipefail
+
+[[ $# == 2 ]] || { printf 'usage: smoke-profile ROOT PROFILE\n' >&2; exit 1; }
+root=$(realpath -e -- "$1")
+profile=$2
+case $profile in tty|kde|gnome|niri|umbriel) ;; *) printf 'unknown profile: %s\n' "$profile" >&2; exit 1 ;; esac
+
+failed=0
+fail() { printf 'smoke-profile(%s): %s\n' "$profile" "$*" >&2; failed=1; }
+need_file() { [[ -s $root$1 ]] || fail "missing file $1"; }
+need_exec() { [[ -x $root$1 ]] || fail "missing executable $1"; }
+reject() { [[ ! -e $root$1 ]] || fail "unexpected $1"; }
+has_package() { compgen -G "$root/var/lib/pkgtools/packages/$1-*" >/dev/null || fail "missing package $1"; }
+
+for package in sheng-base sheng-hardware sheng-firmware linux-sheng; do has_package "$package"; done
+need_exec /usr/bin/sheng-boot
+need_exec /usr/libexec/sheng-usb-console
+need_exec /etc/rc.d/rc.sheng-hardware
+need_exec /etc/rc.d/rc.sheng-services
+need_file /etc/rc.d/rc.networkmanager
+need_file /etc/rc.d/rc.messagebus
+need_file /etc/rc.d/rc.bluetooth
+need_file /etc/inittab
+need_file /etc/fstab
+need_file /etc/sheng/partlabel
+need_file /usr/bin/fastfetch
+need_file /usr/lib/sheng-kernel/Image
+need_file /usr/lib/sheng-kernel/sheng.dtb
+need_file /usr/lib/sheng-kernel/release
+[[ -d $root/usr/lib/sheng-kernel/modules ]] || fail 'missing kernel modules'
+has_package pkgtools
+
+case $profile in
+    tty)
+        # No display manager or graphical session should be pulled into TTY.
+        reject /usr/bin/sddm
+        reject /usr/sbin/gdm
+        reject /usr/bin/greetd
+        reject /etc/rc.d/rc.4.local
+        need_file /usr/bin/fastfetch
+        has_package python3
+        ;;
+    kde)
+        has_package mesa
+        has_package qt5
+        has_package qt6
+        need_exec /usr/bin/sddm
+        need_exec /usr/bin/startplasma-wayland
+        need_file /usr/share/wayland-sessions/plasma.desktop
+        need_file /etc/sddm.conf.d/90-sheng.conf
+        need_exec /etc/rc.d/rc.4.local
+        has_package fcitx5-configtool
+        need_exec /usr/bin/fcitx5-config-qt
+        ;;
+    gnome)
+        has_package gtk4
+        has_package mesa
+        need_exec /usr/sbin/gdm
+        need_exec /usr/bin/gnome-session
+        need_exec /usr/bin/gnome-shell
+        need_file /usr/share/wayland-sessions/gnome.desktop
+        need_file /etc/gdm/custom.conf
+        need_exec /etc/rc.d/rc.4.local
+        # Qt6 is intentionally absent; do not let the fcitx5 GUI pull it in.
+        reject /usr/bin/fcitx5-config-qt
+        ;;
+    niri)
+        has_package mesa
+        has_package qt6
+        need_exec /usr/bin/greetd
+        need_exec /usr/bin/niri
+        need_exec /usr/bin/xwayland-satellite
+        need_exec /usr/libexec/sheng-niri-session
+        need_exec /usr/libexec/sheng-rotate
+        need_file /etc/greetd/config.toml
+        need_file /usr/share/wayland-sessions/sheng-niri.desktop
+        need_file /etc/skel/.config/niri/config.kdl
+        grep -q '^shgd:' "$root/etc/inittab" || fail 'greetd is not in inittab'
+        has_package fcitx5-configtool
+        for package in kdbusaddons kwindowsystem kwidgetsaddons kitemviews; do has_package "$package"; done
+        need_exec /usr/bin/fcitx5-config-qt
+        ;;
+    umbriel)
+        has_package mesa
+        has_package qt6
+        need_exec /usr/bin/greetd
+        need_exec /usr/bin/umbriel
+        need_exec /usr/bin/start-umbriel
+        need_exec /usr/libexec/sheng-umbriel-session
+        need_exec /usr/libexec/sheng-rotate
+        need_file /etc/greetd/config.toml
+        need_file /usr/share/wayland-sessions/sheng-umbriel.desktop
+        need_file /etc/skel/.config/umbriel/config.toml
+        grep -q '^shgd:' "$root/etc/inittab" || fail 'greetd is not in inittab'
+        has_package fcitx5-configtool
+        for package in kdbusaddons kwindowsystem kwidgetsaddons kitemviews; do has_package "$package"; done
+        need_exec /usr/bin/fcitx5-config-qt
+        ;;
+esac
+
+(( failed == 0 )) || exit 1
+printf 'Profile smoke test passed: %s\n' "$profile"

@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+project=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/bin"
+
+cat >"$work/bin/slackpkg" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$SLACKPKG_LOG"
+case $1 in
+    install-new)
+        if grep -qxF 'kde/' "$SLACKPKG_BLACKLIST"; then echo guard-present >>"$SLACKPKG_LOG";
+        else echo guard-absent >>"$SLACKPKG_LOG"; fi
+        ;;
+    upgrade-all)
+        [[ -z ${CHANGE_RELEASE:-} ]] || printf '%s\n' "$CHANGE_RELEASE" >"$SLACKPKG_RELEASE"
+        exit "${UPGRADE_RC:-0}"
+        ;;
+esac
+EOF
+cat >"$work/bin/sheng-boot" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$SHENG_BOOT_LOG"
+EOF
+chmod +x "$work/bin/slackpkg" "$work/bin/sheng-boot"
+
+export SLACKPKG_LOG=$work/slackpkg.log
+export SHENG_BOOT_LOG=$work/sheng-boot.log
+export SLACKPKG_BLACKLIST=$work/blacklist
+export SLACKPKG_RELEASE=$work/release
+printf 'marker\n' >"$SLACKPKG_BLACKLIST"
+printf '7.3.6-sheng.1\n' >"$SLACKPKG_RELEASE"
+export SLACKPKG=$work/bin/slackpkg
+export SHENG_BOOT=$work/bin/sheng-boot
+export SHENG_KERNEL_RELEASE=$SLACKPKG_RELEASE
+export SHENG_BLACKLIST=$SLACKPKG_BLACKLIST
+export SHENG_KDE_SESSION=$work/plasma.desktop
+source "$project/packages/sheng-base/root/usr/sbin/sheng-update"
+
+# Idempotent success: no kernel change, no boot sync, blacklist restored.
+sheng_update >/dev/null
+sheng_update >/dev/null
+[[ $(grep -c '^install-new$' "$SLACKPKG_LOG") == 2 ]]
+[[ $(grep -c '^guard-present$' "$SLACKPKG_LOG") == 2 ]]
+[[ $(cat "$SLACKPKG_BLACKLIST") == marker ]]
+[[ ! -e $SHENG_BOOT_LOG ]]
+! grep -q 'clean-system' "$SLACKPKG_LOG"
+
+# A successful kernel change syncs once; the next run is a no-op.
+CHANGE_RELEASE=7.4.0-sheng.1 sheng_update >/dev/null
+[[ $(cat "$SHENG_BOOT_LOG") == install ]]
+CHANGE_RELEASE=7.4.0-sheng.1 sheng_update >/dev/null
+[[ $(wc -l <"$SHENG_BOOT_LOG") == 1 ]]
+
+# A failed upgrade must stop before sheng-boot install.
+: >"$SHENG_BOOT_LOG"
+if CHANGE_RELEASE=7.5.0-sheng.1 UPGRADE_RC=1 sheng_update >/dev/null 2>&1; then
+    echo 'sheng-update ignored upgrade-all failure' >&2
+    exit 1
+fi
+[[ ! -s $SHENG_BOOT_LOG ]]
+[[ $(cat "$SLACKPKG_BLACKLIST") == marker ]]
+
+# KDE sessions do not get the temporary KDE guard.
+: >"$SLACKPKG_LOG"
+touch "$SHENG_KDE_SESSION"
+sheng_update >/dev/null
+grep -q '^guard-absent$' "$SLACKPKG_LOG"
+[[ $(cat "$SLACKPKG_BLACKLIST") == marker ]]
+
+printf 'Update helper tests passed\n'

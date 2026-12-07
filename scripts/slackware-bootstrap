@@ -54,6 +54,15 @@ fetch_checked_package() {
     fi
 }
 
+record_package_hash() {
+    local package=$1
+    [[ -n ${SHENG_PACKAGE_HASH_LOG:-} && -f $package ]] || return 0
+    mkdir -p "${SHENG_PACKAGE_HASH_LOG%/*}" || return 1
+    printf '%s  %s\n' \
+        "$(sha256sum "$package" | cut -d' ' -f1)" "${package##*/}" \
+        >>"$SHENG_PACKAGE_HASH_LOG"
+}
+
 prune_package_cache() {
     local cache=$1 series=$2 manifest=$3 file
     [[ $series != *:* ]] || return 0
@@ -72,6 +81,7 @@ slackware_install() {
     local package filename
     for package in "$@"; do
         filename=${package##*/}
+        record_package_hash "$package" || return 1
         install -d "$root/tmp/sheng-packages" || return 1
         cp -- "$package" "$root/tmp/sheng-packages/$filename" || return 1
         TERM=dumb chroot "$root" /sbin/installpkg "/tmp/sheng-packages/$filename" || return 1
@@ -126,10 +136,13 @@ bootstrap_slackware() {
     (cd "$work" && TERM=dumb INSTLOCKDIR="$work/pkgtools-lock" /bin/bash "$work/installpkg" --root "$root" --terse "${archives[@]}")
     for file in "${archives[@]}"; do
         test -s "$root/var/lib/pkgtools/packages/$(basename "$file" .txz)" || return 1
+        record_package_hash "$file" || return 1
     done
     if [[ -n ${SHENG_PACKAGE_CACHE:-} ]]; then
         for series in $series_list; do
-            prune_package_cache "$SHENG_PACKAGE_CACHE" "$series" "$work/series-$series"
+            # The cache is shared by every profile. Prune only packages that
+            # left the Slackware tree, never packages another profile needs.
+            prune_package_cache "$SHENG_PACKAGE_CACHE" "$series" "$manifest"
         done
     fi
     rm -rf -- "$work/packages"

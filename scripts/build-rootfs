@@ -34,6 +34,8 @@ mkdir -p "$out"
 work=$(mktemp -d /tmp/sheng-rootfs.XXXXXXXX)
 root=$work/root
 image=$work/root.img
+package_hash_log=$work/package-sha256
+export SHENG_PACKAGE_HASH_LOG=$package_hash_log
 cleanup() {
     unmount_target "$root" || return 1
     if mountpoint -q "$root"; then umount "$root" || return 1; fi
@@ -72,7 +74,10 @@ printf '127.0.0.1 localhost %s\n::1 localhost\n' "$hostname" >"$root/etc/hosts"
 # Keep the official Slackware mirror and stock kernel blacklist for manual updates.
 install -d "$root/etc/slackpkg"
 printf '%s\n' "$suite_url/" >"$root/etc/slackpkg/mirrors"
-printf '^%s$\n' "${slackware_skip[@]}" >>"$root/etc/slackpkg/blacklist"
+{
+    printf '^%s$\n' "${slackware_skip[@]}"
+    (( ${#slackware_blacklist_series[@]} == 0 )) || printf '%s\n' "${slackware_blacklist_series[@]}"
+} >>"$root/etc/slackpkg/blacklist"
 
 # Kernel command line and SysVinit console handling live in extlinux.conf;
 # Slackware's stock inittab works with the frame buffer console as-is.
@@ -96,6 +101,7 @@ desktop_packages=("$project/dist/packages-desktop"/*_sheng.txz)
 (( ${#desktop_packages[@]} > 0 )) || { echo 'Missing desktop packages' >&2; exit 1; }
 (cd "$project/dist/packages-desktop" && sha256sum -c SHA256SUMS)
 slackware_install "$root" "${desktop_packages[@]}"
+"$project/scripts/check-firmware" "$root"
 
 ### lngn third-party binary repositories ###################################
 lngn_fetch() {
@@ -192,6 +198,9 @@ fi
 printf 'export LANG=%s\n' "$locale" >"$root/etc/profile.d/lang.sh"
 chmod 755 "$root/etc/profile.d/lang.sh"
 "$project/scripts/configure-desktop" "$root" "$profile" "$username"
+"$project/scripts/smoke-profile" "$root" "$profile"
+"$project/scripts/image-manifest" "$root" "$out/IMAGE-MANIFEST-$partlabel-$profile" \
+    "$profile" "$partlabel" "$package_hash_log"
 
 if [[ ${SHENG_CHECK_ONLY:-false} == true ]]; then
     printf 'build-rootfs: check-only mode; skipping image assembly\n'

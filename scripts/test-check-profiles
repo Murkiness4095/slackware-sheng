@@ -4,14 +4,14 @@ project=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 md5=0123456789abcdef0123456789abcdef
-for package in a/aaa_base ap/pkgtools ap/qemu d/python3 d/gcc l/glibc n/networkmanager x/xorg xap/mozilla-firefox kde/fcitx5-configtool; do
+for package in a/aaa_base ap/pkgtools ap/qemu d/python3 d/llvm l/glibc n/networkmanager x/xorg xap/mozilla-firefox xap/pavucontrol xap/zenity kde/kwin kde/fcitx5-configtool kde/kdbusaddons kde/kwindowsystem kde/kwidgetsaddons kde/kitemviews; do
     printf '%s  ./slackware/%s-1-aarch64-1.txz\n' "$md5" "$package"
 done >"$work/manifest"
 "$project/scripts/check-profiles" "$work/manifest"
-sed -i '/kde\/fcitx5-configtool/d' "$work/manifest"
+sed -i '/xap\/mozilla-firefox/d' "$work/manifest"
 if "$project/scripts/check-profiles" "$work/manifest" 2>"$work/error"; then
     echo 'check-profiles accepted a missing package' >&2
     exit 1
 fi
-grep -Fq 'gnome needs fcitx5-configtool from series kde' "$work/error"
+grep -Fq 'kde needs mozilla-firefox from series xap' "$work/error"
 printf 'profile check tests passed\n'

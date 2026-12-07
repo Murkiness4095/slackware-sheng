@@ -9,12 +9,8 @@ source "$project/board/image-sources"
 source "$project/scripts/slackware-bootstrap"
 source "$project/scripts/slackware-profile"
 
-base_series=$slackware_series
-base_skip=("${slackware_skip[@]}")
 failed=0
 while IFS= read -r profile; do
-    slackware_series=$base_series
-    slackware_skip=("${base_skip[@]}")
     slackware_profile_selection "$profile"
     for selection in $slackware_series; do
         series=${selection%%:*}

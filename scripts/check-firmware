@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# check-firmware ROOT
+# Guards the sheng-firmware-for-kernel-firmware substitution. Checks the early
+# firmware list shared with sheng-boot and firmware requested by Sheng kernel
+# modules in board-relevant namespaces.
+set -euo pipefail
+
+[[ $# == 1 ]] || { printf 'usage: check-firmware ROOT\n' >&2; exit 1; }
+root=$(realpath -e -- "$1")
+failed=0
+fail() { printf 'check-firmware: %s\n' "$*" >&2; failed=1; }
+has_package() { compgen -G "$root/var/lib/pkgtools/packages/$1-*" >/dev/null; }
+
+has_package sheng-firmware || fail 'sheng-firmware is not installed'
+if has_package kernel-firmware; then
+    fail 'kernel-firmware is installed; sheng-firmware must remain authoritative'
+fi
+
+firmware_dirs=(
+    "$root/usr/lib/firmware/updates"
+    "$root/usr/lib/firmware"
+    "$root/lib/firmware"
+)
+firmware_exists() {
+    local file=$1 dir
+    for dir in "${firmware_dirs[@]}"; do
+        [[ -e $dir/$file || -e $dir/$file.xz || -e $dir/$file.zst ]] && return 0
+    done
+    return 1
+}
+
+early_list=$root/usr/share/sheng/early-firmware
+[[ -s $early_list ]] || fail 'missing /usr/share/sheng/early-firmware'
+if [[ -s $early_list ]]; then
+    while IFS= read -r file; do
+        [[ -z $file || $file == \#* ]] && continue
+        firmware_exists "$file" || fail "early firmware missing: $file"
+    done <"$early_list"
+fi
+
+modules=$root/usr/lib/sheng-kernel/modules
+if [[ -d $modules ]] && command -v modinfo >/dev/null; then
+    while IFS= read -r -d '' module; do
+        while IFS= read -r file; do
+            [[ -n $file ]] || continue
+            case $file in
+                qcom/sm8550/*|qcom/a740*|qcom/gmu_gen70200*|ath12k/WCN7850/*|nanosic/*|fpcsheng*) ;;
+                *) continue ;;
+            esac
+            firmware_exists "$file" ||
+                fail "${module##*/} requests missing firmware: $file"
+        done < <(modinfo -F firmware "$module" 2>/dev/null || true)
+    done < <(find "$modules" -type f \( -name '*.ko' -o -name '*.ko.xz' -o -name '*.ko.zst' \) -print0)
+fi
+
+(( failed == 0 )) || exit 1
+printf 'Firmware coverage check passed\n'

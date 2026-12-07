@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+project=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+root=$work/root
+mkdir -p "$root"/{usr/bin,usr/libexec,usr/lib/sheng-kernel/modules,etc/rc.d,etc/sheng,var/lib/pkgtools/packages}
+for package in sheng-base sheng-hardware sheng-firmware linux-sheng pkgtools python3; do
+    touch "$root/var/lib/pkgtools/packages/$package-1-aarch64-1"
+done
+for file in usr/bin/sheng-boot usr/libexec/sheng-usb-console etc/rc.d/rc.sheng-hardware \
+    etc/rc.d/rc.sheng-services usr/bin/fastfetch; do
+    printf '#!/bin/sh\n' >"$root/$file"; chmod +x "$root/$file"
+done
+for file in etc/rc.d/rc.networkmanager etc/rc.d/rc.messagebus etc/rc.d/rc.bluetooth \
+    etc/inittab etc/fstab etc/sheng/partlabel usr/lib/sheng-kernel/Image \
+    usr/lib/sheng-kernel/sheng.dtb usr/lib/sheng-kernel/release; do
+    printf 'fixture\n' >"$root/$file"
+done
+"$project/scripts/smoke-profile" "$root" tty
+rm "$root/etc/rc.d/rc.sheng-hardware"
+if "$project/scripts/smoke-profile" "$root" tty 2>"$work/error"; then
+    echo 'smoke-profile accepted a missing service' >&2
+    exit 1
+fi
+grep -Fq 'missing executable /etc/rc.d/rc.sheng-hardware' "$work/error"
+printf 'Profile smoke tests passed\n'

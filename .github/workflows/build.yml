@@ -142,10 +142,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .cache/sheng/slackware
-          key: slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}-device
+          key: slackware-downloads-v4-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}
           restore-keys: |
-            slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}
-            slackware-downloads-v3-${{ runner.arch }}-build-
+            slackware-downloads-v4-${{ runner.arch }}-
       - name: Restore completed device package checkpoints
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v4
@@ -310,10 +309,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .cache/sheng/slackware
-          key: slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}-desktop
+          key: slackware-downloads-v4-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}
           restore-keys: |
-            slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}
-            slackware-downloads-v3-${{ runner.arch }}-build-
+            slackware-downloads-v4-${{ runner.arch }}-
       - name: Restore completed desktop package checkpoints
         if: steps.desktop-cache.outputs.cache-hit != 'true'
         uses: actions/cache/restore@v4
@@ -430,12 +428,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .cache/sheng/slackware
-          key: slackware-downloads-v3-${{ runner.arch }}-image-${{ inputs.profile }}-${{ needs.slackware.outputs.manifest-sha256 }}
+          key: slackware-downloads-v4-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}
           restore-keys: |
-            slackware-downloads-v3-${{ runner.arch }}-image-${{ inputs.profile }}-${{ needs.slackware.outputs.manifest-sha256 }}
-            slackware-downloads-v3-${{ runner.arch }}-image-${{ inputs.profile }}-
-            slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}
-            slackware-downloads-v3-${{ runner.arch }}-build-
+            slackware-downloads-v4-${{ runner.arch }}-
       - name: Build the Slackware Sheng root filesystem
         id: rootfs
         env:
@@ -469,7 +464,8 @@ jobs:
         run: |
           test -s "rootfs-$PARTLABEL-$PROFILE.img"
           cp "../uboot/uboot-$PARTLABEL.img" .
-          sha256sum "rootfs-$PARTLABEL-$PROFILE.img" "uboot-$PARTLABEL.img" > SHA256SUMS
+          sha256sum "rootfs-$PARTLABEL-$PROFILE.img" "uboot-$PARTLABEL.img" \
+            "IMAGE-MANIFEST-$PARTLABEL-$PROFILE" > SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: ${{ !inputs.check_only }}
         with:
@@ -478,6 +474,7 @@ jobs:
           path: |
             dist/image/rootfs-${{ inputs.partlabel }}-${{ inputs.profile }}.img
             dist/image/uboot-${{ inputs.partlabel }}.img
+            dist/image/IMAGE-MANIFEST-*
             dist/image/SHA256SUMS
           compression-level: 1
           if-no-files-found: error

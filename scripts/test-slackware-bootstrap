@@ -41,6 +41,14 @@ printf '%s\n' \
     0123456789abcdef0123456789abcdef' ./slackware/a/keep-1-aarch64-1.txz' >"$work/manifest-a"
 prune_package_cache "$work/cache" a "$work/manifest-a"
 [[ -f $work/cache/a/keep-1-aarch64-1.txz && ! -e $work/cache/a/stale-1-aarch64-1.txz ]]
+# A package still present in the tree but absent from this profile's selection
+# must survive: another profile may need it.
+: >"$work/cache/a/other-1-aarch64-1.txz"
+printf '%s\n' \
+    0123456789abcdef0123456789abcdef' ./slackware/a/keep-1-aarch64-1.txz' \
+    0123456789abcdef0123456789abcdef' ./slackware/a/other-1-aarch64-1.txz' >"$work/manifest-a-full"
+prune_package_cache "$work/cache" a "$work/manifest-a-full"
+[[ -f $work/cache/a/other-1-aarch64-1.txz ]]
 # series:package selections keep the whole series cache.
 prune_package_cache "$work/cache" xap:mozilla-firefox "$work/manifest-a"
 [[ -f $work/cache/xap/mozilla-firefox-1-aarch64-1.txz ]]

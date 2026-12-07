@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -euo pipefail
+project=$(cd "$(dirname "$0")/.." && pwd)
+source "$project/board/image-sources"
+source "$project/scripts/slackware-profile"
+
+has_series() { [[ " $slackware_series " == *" $1 "* ]]; }
+
+slackware_profile_selection tty
+has_series 'd:python3'
+! has_series d
+for series in x xap kde; do ! has_series "$series"; done
+[[ " ${slackware_skip[*]} " == *' kernel-firmware '* ]]
+[[ " ${slackware_skip[*]} " == *' qt6 '* ]]
+[[ " ${slackware_skip[*]} " == *' samba '* ]]
+[[ " ${slackware_blacklist_series[*]} " == *' x/ '* ]]
+[[ " ${slackware_blacklist_series[*]} " == *' kde/ '* ]]
+
+slackware_profile_selection kde
+for series in x kde 'd:python3' 'd:llvm'; do has_series "$series"; done
+has_series 'xap:mozilla-firefox'
+! has_series d
+for package in qt5 qt6 qt6-webengine boost; do
+    [[ " ${slackware_skip[*]} " != *" $package "* ]]
+done
+[[ " ${slackware_skip[*]} " == *' kernel-firmware '* ]]
+[[ " ${slackware_skip[*]} " == *' samba '* ]]
+(( ${#slackware_blacklist_series[@]} == 0 ))
+
+for profile in gnome; do
+    slackware_profile_selection "$profile"
+    ! has_series kde
+    # GNOME skips Qt6, so the Qt/KF6 fcitx5 frontend would not be minimal.
+    ! has_series 'kde:fcitx5-configtool'
+    has_series 'xap:mozilla-firefox'
+    has_series 'd:python3'
+    has_series 'd:llvm'
+    ! has_series d
+    for package in qt5 qt6 qt6-webengine boost; do
+        [[ " ${slackware_skip[*]} " == *" $package "* ]]
+    done
+    (( ${#slackware_blacklist_series[@]} == 0 ))
+done
+
+for profile in niri umbriel; do
+    slackware_profile_selection "$profile"
+    ! has_series kde
+    for package in fcitx5-configtool kdbusaddons kwindowsystem kwidgetsaddons kitemviews; do
+        has_series "kde:$package"
+    done
+    has_series 'xap:mozilla-firefox'
+    has_series 'd:python3'
+    has_series 'd:llvm'
+    ! has_series d
+    for package in qt5 qt6-webengine boost; do
+        [[ " ${slackware_skip[*]} " == *" $package "* ]]
+    done
+    # Noctalia is Qt6 based; the Qt6 runtime must stay installed.
+    [[ " ${slackware_skip[*]} " != *' qt6 '* ]]
+    (( ${#slackware_blacklist_series[@]} == 0 ))
+done
+
+printf 'Slackware profile tests passed\n'

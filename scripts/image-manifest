@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# image-manifest ROOT OUTPUT PROFILE PARTLABEL PACKAGE_HASH_LOG
+#
+# Records the exact inputs and installed package set of an image. Package
+# hashes come from SHENG_PACKAGE_HASH_LOG, written while archives are installed.
+set -euo pipefail
+
+project=$(cd "$(dirname "$0")/.." && pwd)
+source "$project/board/image-sources"
+source "$project/board/kernel-sources"
+source "$project/board/device-sources"
+
+[[ $# == 5 ]] || { printf 'usage: image-manifest ROOT OUTPUT PROFILE PARTLABEL PACKAGE_HASH_LOG\n' >&2; exit 1; }
+root=$(realpath -e -- "$1")
+output=$2
+profile=$3
+partlabel=$4
+hash_log=$5
+[[ -d $root/var/lib/pkgtools/packages ]] || { echo 'image-manifest: missing package database' >&2; exit 1; }
+[[ -s $hash_log ]] || { echo 'image-manifest: missing package hash log' >&2; exit 1; }
+[[ -n ${SHENG_SLACKWARE_MANIFEST_SHA256:-} ]] || { echo 'image-manifest: missing Slackware manifest SHA256' >&2; exit 1; }
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+sort -k2,2 -u "$hash_log" >"$work/hashes"
+
+kernel_release=
+[[ ! -s $root/usr/lib/sheng-kernel/release ]] || kernel_release=$(<"$root/usr/lib/sheng-kernel/release")
+
+{
+    printf 'format=1\n'
+    printf 'profile=%s\n' "$profile"
+    printf 'partlabel=%s\n' "$partlabel"
+    printf 'slackware.mirror=%s\n' "$slackware_mirror"
+    printf 'slackware.suite=%s\n' "$slackware_suite"
+    printf 'slackware.manifest.sha256=%s\n' "$SHENG_SLACKWARE_MANIFEST_SHA256"
+    printf 'kernel.version=%s\n' "$kernel_version"
+    printf 'kernel.revision=%s\n' "$kernel_revision"
+    printf 'kernel.commit=%s\n' "$kernel_commit"
+    printf 'kernel.release=%s\n' "$kernel_release"
+    printf 'firmware.version=%s\n' "$firmware_version"
+    printf 'firmware.commit=%s\n' "$firmware_commit"
+    printf 'firmware.sha256=%s\n' "$firmware_sha"
+    printf 'package.count=%s\n' "$(find "$root/var/lib/pkgtools/packages" -mindepth 1 -maxdepth 1 -type f | wc -l)"
+    while IFS= read -r entry; do
+        name=${entry##*/}
+        hash=$(awk -v archive="$name.txz" '$2 == archive { print $1; exit }' "$work/hashes")
+        printf 'package=%s sha256=%s\n' "$name" "${hash:-unknown}"
+    done < <(find "$root/var/lib/pkgtools/packages" -mindepth 1 -maxdepth 1 -type f | LC_ALL=C sort)
+} >"$output"
+
+install -Dm644 "$output" "$root/etc/sheng/image-manifest"
+printf 'image manifest ready: %s\n' "$output"

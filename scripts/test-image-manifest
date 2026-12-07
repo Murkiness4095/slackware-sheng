@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+project=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+root=$work/root
+mkdir -p "$root/var/lib/pkgtools/packages" "$root/usr/lib/sheng-kernel"
+touch "$root/var/lib/pkgtools/packages/aaa_base-16.0-aarch64-2" \
+      "$root/var/lib/pkgtools/packages/sheng-base-1.0-aarch64-1_sheng"
+printf '7.3.6\n' >"$root/usr/lib/sheng-kernel/release"
+printf '%064d  aaa_base-16.0-aarch64-2.txz\n' 1 >"$work/hashes"
+printf '%064d  sheng-base-1.0-aarch64-1_sheng.txz\n' 2 >>"$work/hashes"
+SHENG_SLACKWARE_MANIFEST_SHA256=$(
+    printf 'manifest\n' | sha256sum | cut -d' ' -f1
+) "$project/scripts/image-manifest" "$root" "$work/IMAGE-MANIFEST" tty userdata "$work/hashes"
+grep -Fx 'profile=tty' "$work/IMAGE-MANIFEST"
+grep -Fx 'partlabel=userdata' "$work/IMAGE-MANIFEST"
+grep -Fx 'kernel.release=7.3.6' "$work/IMAGE-MANIFEST"
+grep -Fx 'package.count=2' "$work/IMAGE-MANIFEST"
+grep -Fx "package=aaa_base-16.0-aarch64-2 sha256=$(printf '%064d' 1)" "$work/IMAGE-MANIFEST"
+grep -Fx "package=sheng-base-1.0-aarch64-1_sheng sha256=$(printf '%064d' 2)" "$work/IMAGE-MANIFEST"
+cmp "$work/IMAGE-MANIFEST" "$root/etc/sheng/image-manifest"
+printf 'Image manifest tests passed\n'

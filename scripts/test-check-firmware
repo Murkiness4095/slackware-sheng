@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+project=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+root=$work/root
+mkdir -p "$root"/{usr/share/sheng,usr/lib/firmware/updates/nanosic,var/lib/pkgtools/packages}
+touch "$root/var/lib/pkgtools/packages/sheng-firmware-1-noarch-1"
+printf 'nanosic/MCU_Upgrade.bin\n' >"$root/usr/share/sheng/early-firmware"
+printf 'firmware\n' >"$root/usr/lib/firmware/updates/nanosic/MCU_Upgrade.bin"
+"$project/scripts/check-firmware" "$root"
+rm "$root/usr/lib/firmware/updates/nanosic/MCU_Upgrade.bin"
+if "$project/scripts/check-firmware" "$root" 2>"$work/error"; then
+    echo 'check-firmware accepted missing firmware' >&2
+    exit 1
+fi
+grep -Fq 'early firmware missing: nanosic/MCU_Upgrade.bin' "$work/error"
+touch "$root/var/lib/pkgtools/packages/kernel-firmware-1-noarch-1"
+printf 'firmware\n' >"$root/usr/lib/firmware/updates/nanosic/MCU_Upgrade.bin"
+if "$project/scripts/check-firmware" "$root" 2>"$work/error"; then
+    echo 'check-firmware accepted kernel-firmware' >&2
+    exit 1
+fi
+grep -Fq 'kernel-firmware is installed' "$work/error"
+printf 'Firmware coverage tests passed\n'

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Slackware package selection for an image profile.
-# Expects board/image-sources to be sourced; updates slackware_series and
-# slackware_skip in the caller.
+# Expects board/image-sources to be sourced; sets slackware_series and
+# slackware_skip in the caller. Each profile starts from a clean skip list.
 
 slackware_profile_selection() {
     local profile=$1
@@ -9,13 +9,33 @@ slackware_profile_selection() {
         tty|kde|gnome|niri|umbriel) ;;
         *) printf 'unknown image profile: %s\n' "$profile" >&2; return 1 ;;
     esac
+    slackware_skip=("${slackware_base_skip[@]}" "${slackware_image_skip[@]}")
+    slackware_blacklist_series=()
     case $profile in
-        kde) slackware_series="$slackware_series x kde xap" ;;
-        tty) slackware_series="$slackware_image_series" ;;
-        *) slackware_series="$slackware_series x xap kde:fcitx5-configtool" ;;
+        # KDE is the only profile that consumes the whole KDE series.
+        kde)
+            slackware_series="$slackware_desktop_series $slackware_desktop_xap_series kde"
+            slackware_skip+=("${slackware_desktop_skip[@]}" "${slackware_kde_skip[@]}")
+            ;;
+        # A TTY image has no X session. Keep only the packages needed by the
+        # device services, Python and the Slackware base.
+        tty)
+            slackware_series=$slackware_tty_series
+            slackware_skip+=("${slackware_tty_skip[@]}")
+            slackware_blacklist_series=("${slackware_tty_blacklist_series[@]}")
+            ;;
+        # The non-KDE desktops need the X libraries and a small application
+        # set, but no KDE packages. GNOME skips Qt6 entirely, and the fcitx5
+        # GUI would drag the whole Qt6 stack back in for one dialog.
+        gnome)
+            slackware_series="$slackware_desktop_series $slackware_desktop_xap_series"
+            slackware_skip+=("${slackware_desktop_skip[@]}" "${slackware_non_kde_skip[@]}" "${slackware_gnome_skip[@]}")
+            ;;
+        niri|umbriel)
+            # Qt6 is already part of these sessions, so the fcitx5 GUI costs
+            # only its four KF6 runtime libraries.
+            slackware_series="$slackware_desktop_series $slackware_desktop_xap_series $slackware_fcitx_gui_series"
+            slackware_skip+=("${slackware_desktop_skip[@]}" "${slackware_non_kde_skip[@]}" "${slackware_niri_skip[@]}")
+            ;;
     esac
-    slackware_skip+=("${slackware_image_skip[@]}")
-    if [[ $profile == tty ]]; then
-        slackware_skip+=("${slackware_tty_skip[@]}")
-    fi
 }

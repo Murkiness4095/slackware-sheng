@@ -1,0 +1,9 @@
+# Firmware required before the root filesystem is available to the kernel.
+nanosic/MCU_Upgrade.bin
+qcom/a740_sqe.fw
+qcom/gmu_gen70200.bin
+qcom/sm8550/sheng/a740_zap.mbn
+qcom/sm8550/sheng/adsp.mbn
+qcom/sm8550/sheng/adsp_dtb.mbn
+qcom/sm8550/sheng/cdsp.mbn
+qcom/sm8550/sheng/cdsp_dtb.mbn

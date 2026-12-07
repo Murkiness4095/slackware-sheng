@@ -1,0 +1,69 @@
+#!/bin/bash
+# Rolling Slackware -current update without the risky clean-system step.
+set -euo pipefail
+
+die() { echo "sheng-update: $*" >&2; exit 1; }
+
+slackpkg=${SLACKPKG:-slackpkg}
+sheng_boot=${SHENG_BOOT:-sheng-boot}
+release_file=${SHENG_KERNEL_RELEASE:-/usr/lib/sheng-kernel/release}
+blacklist=${SHENG_BLACKLIST:-/etc/slackpkg/blacklist}
+kde_session=${SHENG_KDE_SESSION:-/usr/share/wayland-sessions/plasma.desktop}
+
+kernel_release() {
+    [[ ! -r $release_file ]] || cat "$release_file"
+}
+
+install_new() {
+    local backup= status
+    # install-new replays every "Added" entry in ChangeLog.txt. On a non-KDE
+    # desktop, temporarily block KDE so it cannot pull an entire unused
+    # desktop, then restore the file before upgrade-all. This keeps installed
+    # packages such as fcitx5-configtool upgradeable.
+    if [[ -e $kde_session || ! -f $blacklist ]]; then
+        "$slackpkg" install-new
+        return
+    fi
+    backup=$(mktemp)
+    cp -p "$blacklist" "$backup"
+    for entry in 'kde/' 'kdei/'; do
+        grep -qxF "$entry" "$blacklist" || printf '%s\n' "$entry" >>"$blacklist"
+    done
+    set +e
+    "$slackpkg" install-new
+    status=$?
+    set -e
+    cat "$backup" >"$blacklist"
+    rm -f "$backup"
+    return "$status"
+}
+
+sheng_update() {
+    local before after
+    command -v "$slackpkg" >/dev/null || die 'slackpkg is not installed'
+    command -v "$sheng_boot" >/dev/null || die 'sheng-boot is not installed'
+    before=$(kernel_release)
+
+    # Check explicitly: set -e is disabled when a caller invokes this function
+    # from a conditional context, and a failed kernel upgrade must never reach
+    # sheng-boot install.
+    "$slackpkg" update || return
+    install_new || return
+    "$slackpkg" upgrade-all || return
+
+    after=$(kernel_release)
+    if [[ $before != "$after" ]]; then
+        printf 'Kernel changed (%s -> %s); syncing the boot entries.\n' "${before:-none}" "${after:-none}"
+        "$sheng_boot" install
+    fi
+
+    # clean-system is deliberately not run: it can remove packages the user or
+    # a third-party repository still needs. Run it manually only after
+    # reviewing slackpkg's removal list.
+    printf 'Update complete. Reboot only after reviewing the slackpkg output.\n'
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    (( EUID == 0 )) || die 'run as root'
+    sheng_update "$@"
+fi

@@ -149,8 +149,10 @@ if [[ $action == install && ! -s $generations/$release/initramfs.img ]]; then
   [[ -s $modules/$release/modules.dep ]] || die "missing modules for $release"
   stage=$(mktemp -d "$generations/.stage.XXXXXXXX")
   firmware=/usr/lib/firmware/updates
-  early=(nanosic/MCU_Upgrade.bin qcom/a740_sqe.fw qcom/gmu_gen70200.bin
-         qcom/sm8550/sheng/{a740_zap,adsp,adsp_dtb,cdsp,cdsp_dtb}.mbn)
+  early=()
+  while IFS= read -r file; do
+    [[ -z $file || $file == \#* ]] || early+=("$file")
+  done </usr/share/sheng/early-firmware
   files=()
   for file in "${early[@]}"; do
     [[ -s $firmware/$file ]] || die "missing early firmware: $file"

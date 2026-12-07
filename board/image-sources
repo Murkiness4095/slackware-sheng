@@ -2,9 +2,24 @@
 # Use a verified rolling AArch64 tree, not an unverified HTTP mirror.
 slackware_mirror=${SLACKWARE_MIRROR:-https://slackware.uk/slackwarearm}
 slackware_suite=slackwareaarch64-current
+# Native build environment: the compiler toolchain and the libraries used by
+# the Sheng packages.
 slackware_series="a ap d l n"
-# Image builds do not compile anything, but the device scripts need Python.
-slackware_image_series="a ap l n d:python3"
+# Image builds do not compile anything. The TTY image needs Python from d, but
+# not the compiler toolchain; graphical images use the desktop series below.
+slackware_tty_series="a ap l n d:python3"
+# Mesa links LLVM even for the software and Vulkan fallback paths, and the
+# desktop session tooling is written in Python. Nothing else from d is a
+# runtime dependency of a graphical image.
+slackware_desktop_series="a ap l n x d:python3 d:llvm"
+# XAP is an application series, not a library series. Install a browser, a
+# volume control and a dialog helper; games, editors, media players and X11
+# screensavers are available from slackpkg when wanted.
+slackware_desktop_xap_series="xap:mozilla-firefox xap:pavucontrol xap:zenity"
+# fcitx5's Qt configuration frontend. fcitx5-config-qt needs only four small
+# KF6 runtime libraries; the Plasma KCM and theme generator shipped in the
+# same package stay unavailable without a Plasma desktop.
+slackware_fcitx_gui_series="kde:fcitx5-configtool kde:kdbusaddons kde:kwindowsystem kde:kwidgetsaddons kde:kitemviews"
 slackware_key_sha256=52a380dd4e206cb0b69d504f6ac36671e2758b4260494e721b2fef99cfd68034
 
 # Board firmware. Same source as debian-sheng/void-sheng.
@@ -13,7 +28,7 @@ firmware_sha=89d297041dccb37cd5d3c992dd0e5e75b12cdb6c6753d4b21f789dd21eb59dbe
 
 # Stock kernel images must not replace the board kernel. Keep the Linux
 # userspace headers; sheng-firmware carries the SM8550 board firmware.
-slackware_skip=(kernel_armv8 kernel-source)
+slackware_base_skip=(kernel_armv8 kernel-source)
 
 # Packages that no Sheng image needs. The generic firmware collection is
 # superseded by sheng-firmware, and the rest are PC or server services.
@@ -22,6 +37,7 @@ slackware_image_skip=(
     qemu mariadb
     grub nut
     php
+    fwupd ghostscript hplip samba
     # Build-only toolchains; image binaries do not link them at runtime.
     rust google-go-lang cargo-c cmake doxygen
 )
@@ -32,5 +48,29 @@ slackware_tty_skip=(
     gtk+2 gtk+3 gtk4
     boost nodejs unicode-ucd opencv suitesparse
     sof-firmware libclc speech-dispatcher
-    fwupd ghostscript hplip samba
 )
+
+# Shared graphical skips. These are hardware or development extras, not
+# runtime dependencies of a desktop session.
+slackware_desktop_skip=(sof-firmware igt-gpu-tools)
+# The non-KDE sessions do not consume the scientific, media or compatibility
+# stacks below. KDE keeps them: its application set is broad enough that the
+# cost of guessing wrong is higher than the space saved.
+slackware_non_kde_skip=(boost nodejs unicode-ucd opencv suitesparse
+    libclc speech-dispatcher gtk+2)
+# Noctalia is Qt6, but Niri and Umbriel have no Qt5 or WebEngine consumer.
+slackware_niri_skip=(qt5 qt6-webengine)
+# GNOME Shell and its applications are GTK based.
+slackware_gnome_skip=(qt5 qt6 qt6-webengine)
+# Plasma keeps the complete Qt5/Qt6 stack from the kde series.
+slackware_kde_skip=()
+
+# install-new compares every repository package with the installed set. On a
+# minimal image that would pull whole unused desktop series, so keep them out
+# of slackpkg. The KDE-only profiles need no series blacklist.
+slackware_tty_blacklist_series=(x/ xap/ kde/ kdei/)
+
+# Default for callers that bootstrap a build environment without selecting an
+# image profile (build-packages and build-desktop-packages). Image profiles
+# replace this with their own selection.
+slackware_skip=("${slackware_base_skip[@]}")
