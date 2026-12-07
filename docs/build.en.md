@@ -42,6 +42,6 @@ bash scripts/build-uboot dist/uboot linux
 sudo bash scripts/build-rootfs dist/image linux sheng sheng tty
 ```
 
-All images include Fastfetch, Firefox, Chinese fonts and Rime; TTY does not launch a graphical session. Source pins live in `board/` and `scripts/desktop-sources`. Set `SHENG_PACKAGE_CACHE` to reuse downloads.
+All images include Fastfetch; graphical images add Firefox, Chinese fonts and Rime, while TTY stays console-only. Source pins live in `board/` and `scripts/desktop-sources`. Set `SHENG_PACKAGE_CACHE` to reuse downloads.
 
 Successful builds are not proof of device functionality. See [hardware validation](hardware.en.md).

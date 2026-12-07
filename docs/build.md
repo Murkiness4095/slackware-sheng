@@ -42,6 +42,6 @@ bash scripts/build-uboot dist/uboot linux
 sudo bash scripts/build-rootfs dist/image linux sheng sheng tty
 ```
 
-所有镜像包含 Fastfetch、Firefox、中文字体和 Rime；TTY 不启动图形会话。源码版本锁定位于 `board/` 和 `scripts/desktop-sources`。可用 `SHENG_PACKAGE_CACHE` 指定下载缓存目录。
+所有镜像包含 Fastfetch；图形镜像另含 Firefox、中文字体和 Rime，TTY 仅提供控制台。源码版本锁定位于 `board/` 和 `scripts/desktop-sources`。可用 `SHENG_PACKAGE_CACHE` 指定下载缓存目录。
 
 构建成功不等于设备启动成功，实机检查见[硬件指南](hardware.md)。

@@ -3,6 +3,8 @@
 slackware_mirror=${SLACKWARE_MIRROR:-https://slackware.uk/slackwarearm}
 slackware_suite=slackwareaarch64-current
 slackware_series="a ap d l n"
+# Image builds do not compile anything, but the device scripts need Python.
+slackware_image_series="a ap l n d:python3"
 slackware_key_sha256=52a380dd4e206cb0b69d504f6ac36671e2758b4260494e721b2fef99cfd68034
 
 # Board firmware. Same source as debian-sheng/void-sheng.
@@ -10,5 +12,24 @@ firmware_commit=053da477a5c338ac28d7c1c869e8c3ff7ca24d11
 firmware_sha=89d297041dccb37cd5d3c992dd0e5e75b12cdb6c6753d4b21f789dd21eb59dbe
 
 # Stock kernel images must not replace the board kernel. Keep the Linux
-# userspace headers and the general firmware collection.
+# userspace headers; sheng-firmware carries the SM8550 board firmware.
 slackware_skip=(kernel_armv8 kernel-source)
+
+# Packages that no Sheng image needs. The generic firmware collection is
+# superseded by sheng-firmware, and the rest are PC or server services.
+slackware_image_skip=(
+    kernel-firmware
+    qemu mariadb
+    hwm-bw-raspberrypi hwm-bw-lx2160acex7
+    grub nut
+    php
+)
+
+# A text-only image has no X session, so the graphical stack is dead weight.
+slackware_tty_skip=(
+    qt5 qt6 qt6-webengine
+    gtk+2 gtk+3 gtk4
+    boost nodejs unicode-ucd opencv suitesparse
+    sof-firmware libclc speech-dispatcher
+    fwupd ghostscript hplip samba
+)
