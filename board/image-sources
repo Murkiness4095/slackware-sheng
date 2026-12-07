@@ -22,6 +22,8 @@ slackware_image_skip=(
     qemu mariadb
     grub nut
     php
+    # Build-only toolchains; image binaries do not link them at runtime.
+    rust google-go-lang cargo-c cmake doxygen
 )
 
 # A text-only image has no X session, so the graphical stack is dead weight.
