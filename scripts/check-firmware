@@ -22,9 +22,13 @@ firmware_dirs=(
     "$root/lib/firmware"
 )
 firmware_exists() {
-    local file=$1 dir
+    local file=$1 dir candidate
     for dir in "${firmware_dirs[@]}"; do
-        [[ -e $dir/$file || -e $dir/$file.xz || -e $dir/$file.zst ]] && return 0
+        # modinfo may report a wildcard (for example ath12k/WCN7850/hw2.0/*),
+        # so expand each candidate instead of testing it as a literal path.
+        for candidate in "$dir/$file" "$dir/$file".xz "$dir/$file".zst; do
+            compgen -G "$candidate" >/dev/null && return 0
+        done
     done
     return 1
 }

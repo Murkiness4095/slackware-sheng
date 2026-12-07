@@ -15,6 +15,23 @@ if "$project/scripts/check-firmware" "$root" 2>"$work/error"; then
     exit 1
 fi
 grep -Fq 'early firmware missing: nanosic/MCU_Upgrade.bin' "$work/error"
+
+# modinfo reports wildcard firmware names; a matching file must satisfy them.
+printf 'firmware\n' >"$root/usr/lib/firmware/updates/nanosic/MCU_Upgrade.bin"
+mkdir -p "$root/usr/lib/sheng-kernel/modules" "$work/bin" \
+    "$root/usr/lib/firmware/updates/ath12k/WCN7850/hw2.0"
+touch "$root/usr/lib/sheng-kernel/modules/ath12k.ko" \
+    "$root/usr/lib/firmware/updates/ath12k/WCN7850/hw2.0/amss.bin"
+printf '#!/bin/sh\nprintf "ath12k/WCN7850/hw2.0/*\\n"\n' >"$work/bin/modinfo"
+chmod +x "$work/bin/modinfo"
+PATH="$work/bin:$PATH" "$project/scripts/check-firmware" "$root"
+rm "$root/usr/lib/firmware/updates/ath12k/WCN7850/hw2.0/amss.bin"
+if PATH="$work/bin:$PATH" "$project/scripts/check-firmware" "$root" 2>"$work/error"; then
+    echo 'check-firmware accepted a missing wildcard firmware' >&2
+    exit 1
+fi
+grep -Fq 'requests missing firmware: ath12k/WCN7850/hw2.0/*' "$work/error"
+
 touch "$root/var/lib/pkgtools/packages/kernel-firmware-1-noarch-1"
 printf 'firmware\n' >"$root/usr/lib/firmware/updates/nanosic/MCU_Upgrade.bin"
 if "$project/scripts/check-firmware" "$root" 2>"$work/error"; then
