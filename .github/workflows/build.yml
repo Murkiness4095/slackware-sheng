@@ -23,6 +23,10 @@ on:
       locale:
         type: string
         default: en_US.UTF-8
+      check_only:
+        description: Stop after profile validation; do not create or upload an image
+        type: boolean
+        default: false
       publish_repository:
         type: boolean
         default: false
@@ -67,6 +71,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       manifest-sha256: ${{ steps.manifest.outputs.sha256 }}
+      device-inputs-sha256: ${{ steps.manifest.outputs.device-inputs }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,6 +84,9 @@ jobs:
             "${slackware_mirror%/}/$slackware_suite/CHECKSUMS.md5"
           digest=$(sha256sum "$RUNNER_TEMP/CHECKSUMS.md5")
           printf 'sha256=%s\n' "${digest%% *}" >> "$GITHUB_OUTPUT"
+          printf 'device-inputs=%s\n' \
+            "$(printf '%s\n' "$slackware_mirror" "$slackware_suite" "$slackware_series" | sha256sum | cut -d' ' -f1)" \
+            >> "$GITHUB_OUTPUT"
 
   packages:
     needs: slackware
@@ -97,7 +105,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: dist/packages
-          key: packages-v3-ubuntu-24.04-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ hashFiles('board/*-sources', 'scripts/build-kernel', 'scripts/build-packages', 'scripts/build-hardware-packages', 'scripts/download', 'scripts/makepkg', 'scripts/slackware-bootstrap', 'scripts/package-metadata', 'scripts/package-cache', 'packages/**', 'profiles/**') }}
+          key: packages-v3-ubuntu-24.04-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ needs.slackware.outputs.device-inputs-sha256 }}-${{ hashFiles('board/kernel-sources', 'board/device-sources', 'scripts/build-kernel', 'scripts/build-packages', 'scripts/build-hardware-packages', 'scripts/download', 'scripts/makepkg', 'scripts/slackware-bootstrap', 'scripts/package-metadata', 'scripts/package-cache', 'packages/**') }}
       - name: Install build dependencies
         if: steps.cache.outputs.cache-hit != 'true'
         run: |
@@ -130,7 +138,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .cache/sheng/slackware
-          key: slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}-${{ github.run_id }}-${{ github.run_attempt }}-device
+          key: slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}-device
           restore-keys: |
             slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}
             slackware-downloads-v3-${{ runner.arch }}-build-
@@ -150,7 +158,7 @@ jobs:
           SHENG_SLACKWARE_MANIFEST_SHA256: ${{ needs.slackware.outputs.manifest-sha256 }}
         run: |
           mkdir -p dist/packages .cache/sheng/slackware .cache/sheng/device
-          sudo TMPDIR=/tmp CCACHE_DIR="$PWD/.ccache" CCACHE_MAXSIZE=5G SHENG_PACKAGE_CACHE="$PWD/.cache/sheng/slackware" \
+          sudo TMPDIR=/tmp CCACHE_DIR="$PWD/.ccache" CCACHE_MAXSIZE=2G CCACHE_COMPRESS=true SHENG_PACKAGE_CACHE="$PWD/.cache/sheng/slackware" \
             SHENG_PACKAGE_CHECKPOINTS="$PWD/.cache/sheng/device" \
             SHENG_SLACKWARE_MANIFEST_SHA256="$SHENG_SLACKWARE_MANIFEST_SHA256" \
             bash scripts/build-packages dist/packages
@@ -163,6 +171,7 @@ jobs:
           if [[ -d .ccache ]]; then sudo chown -R "$(id -u):$(id -g)" .ccache; fi
       - name: Save the Slackware build downloads
         if: ${{ always() && !cancelled() && steps.reclaim-packages.outcome == 'success' && steps.package-downloads.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: .cache/sheng/slackware
@@ -170,12 +179,14 @@ jobs:
       - name: Save the kernel compiler cache
         # A later package can fail after the kernel has already compiled.
         if: ${{ always() && !cancelled() && steps.reclaim-packages.outcome == 'success' && steps.ccache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: .ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
       - name: Save completed device package checkpoints
         if: ${{ always() && !cancelled() && steps.reclaim-packages.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: .cache/sheng/device
@@ -193,6 +204,7 @@ jobs:
           sha256sum --strict -c SHA256SUMS
       - name: Save the device packages cache
         if: success() && steps.cache.outputs.cache-hit != 'true'
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: dist/packages
@@ -249,6 +261,7 @@ jobs:
           sha256sum --strict -c SHA256SUMS
       - name: Save the U-Boot cache
         if: steps.uboot.outputs.cache-hit != 'true'
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: dist/uboot
@@ -275,7 +288,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: dist/packages-desktop
-          key: desktop-packages-v2-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ hashFiles('board/image-sources', 'scripts/build-desktop-packages', 'scripts/desktop-sources', 'scripts/download', 'scripts/makepkg', 'scripts/slackware-bootstrap', 'scripts/package-metadata', 'scripts/package-cache') }}
+          key: desktop-packages-v2-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ needs.slackware.outputs.device-inputs-sha256 }}-${{ hashFiles('scripts/build-desktop-packages', 'scripts/desktop-sources', 'scripts/download', 'scripts/makepkg', 'scripts/slackware-bootstrap', 'scripts/package-metadata', 'scripts/package-cache') }}
       - name: Install bootstrap tools
         if: steps.desktop-cache.outputs.cache-hit != 'true'
         run: |
@@ -293,7 +306,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .cache/sheng/slackware
-          key: slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}-${{ github.run_id }}-${{ github.run_attempt }}-desktop
+          key: slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}-desktop
           restore-keys: |
             slackware-downloads-v3-${{ runner.arch }}-build-${{ needs.slackware.outputs.manifest-sha256 }}
             slackware-downloads-v3-${{ runner.arch }}-build-
@@ -324,12 +337,14 @@ jobs:
           find .cache/sheng/desktop -mindepth 1 -maxdepth 1 -type d -name '.stage.*' -exec rm -rf -- {} +
       - name: Save the Slackware build downloads
         if: ${{ always() && !cancelled() && steps.reclaim-desktop.outcome == 'success' && steps.desktop-downloads.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: .cache/sheng/slackware
           key: ${{ steps.desktop-downloads.outputs.cache-primary-key }}
       - name: Save completed desktop package checkpoints
         if: ${{ always() && !cancelled() && steps.reclaim-desktop.outcome == 'success' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: .cache/sheng/desktop
@@ -339,6 +354,7 @@ jobs:
         run: *verify_packages
       - name: Save the desktop packages cache
         if: steps.desktop-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: dist/packages-desktop
@@ -367,6 +383,7 @@ jobs:
     env:
       PARTLABEL: ${{ inputs.partlabel }}
       PROFILE: ${{ inputs.profile }}
+      SHENG_CHECK_ONLY: ${{ inputs.check_only }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -409,7 +426,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .cache/sheng/slackware
-          key: slackware-downloads-v3-${{ runner.arch }}-image-${{ inputs.profile }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: slackware-downloads-v3-${{ runner.arch }}-image-${{ inputs.profile }}-${{ needs.slackware.outputs.manifest-sha256 }}
           restore-keys: |
             slackware-downloads-v3-${{ runner.arch }}-image-${{ inputs.profile }}-${{ needs.slackware.outputs.manifest-sha256 }}
             slackware-downloads-v3-${{ runner.arch }}-image-${{ inputs.profile }}-
@@ -436,17 +453,20 @@ jobs:
         run: sudo chown -R "$(id -u):$(id -g)" dist/image .cache/sheng/slackware
       - name: Save the Slackware -current package downloads
         if: ${{ always() && !cancelled() && steps.reclaim.outcome == 'success' && steps.slackware-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: .cache/sheng/slackware
           key: ${{ steps.slackware-cache.outputs.cache-primary-key }}
       - name: Assemble the flash bundle
+        if: ${{ !inputs.check_only }}
         working-directory: dist/image
         run: |
           test -s "rootfs-$PARTLABEL-$PROFILE.img"
           cp "../uboot/uboot-$PARTLABEL.img" .
           sha256sum "rootfs-$PARTLABEL-$PROFILE.img" "uboot-$PARTLABEL.img" > SHA256SUMS
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.check_only }}
         with:
           name: flash-${{ inputs.partlabel }}-${{ inputs.profile }}
           overwrite: true

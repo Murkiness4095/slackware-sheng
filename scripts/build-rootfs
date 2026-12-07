@@ -204,6 +204,11 @@ printf 'export LANG=%s\n' "$locale" >"$root/etc/profile.d/lang.sh"
 chmod 755 "$root/etc/profile.d/lang.sh"
 "$project/scripts/configure-desktop" "$root" "$profile" "$username"
 
+if [[ ${SHENG_CHECK_ONLY:-false} == true ]]; then
+    printf 'build-rootfs: check-only mode; skipping image assembly\n'
+    exit 0
+fi
+
 chroot "$root" /usr/bin/sheng-boot install
 release=$(<"$root/usr/lib/sheng-kernel/release")
 test -s "$root/boot/sheng/$release/Image"

@@ -20,6 +20,14 @@ on:
         description: Login password (visible in workflow run metadata)
         type: string
         default: sheng
+      test_all_desktops:
+        description: Build every graphical profile independently
+        type: boolean
+        default: false
+      check_only:
+        description: Validate profiles without creating or uploading images
+        type: boolean
+        default: false
 
 permissions:
   actions: write
@@ -32,9 +40,39 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
+  profiles:
+    if: ${{ inputs.test_all_desktops }}
+    runs-on: ubuntu-latest
+    outputs:
+      profiles: ${{ steps.list.outputs.profiles }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: list
+        run: |
+          profiles=$(scripts/desktop-profiles --graphical | jq -Rsc 'split("\n") | map(select(length > 0))')
+          printf 'profiles=%s\n' "$profiles" >> "$GITHUB_OUTPUT"
+
+  desktop-matrix:
+    needs: profiles
+    if: ${{ inputs.test_all_desktops }}
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON(needs.profiles.outputs.profiles) }}
+    uses: ./.github/workflows/build.yml
+    with:
+      profile: ${{ matrix.profile }}
+      partlabel: userdata
+      username: ${{ inputs.username || 'sheng' }}
+      check_only: ${{ inputs.check_only || false }}
+
   build:
+    if: ${{ !inputs.test_all_desktops }}
     uses: ./.github/workflows/build.yml
     with:
       profile: ${{ inputs.profile || 'tty' }}
       partlabel: userdata
       username: ${{ inputs.username || 'sheng' }}
+      check_only: ${{ inputs.check_only || false }}

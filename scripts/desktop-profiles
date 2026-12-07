@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Prints the registered image profiles, one per line.
+set -euo pipefail
+
+graphical=false
+case ${1:-} in
+    '') ;;
+    --graphical) graphical=true ;;
+    *) printf 'usage: desktop-profiles [--graphical]\n' >&2; exit 1 ;;
+esac
+
+for profile in tty kde gnome niri umbriel; do
+    [[ $graphical == true && $profile == tty ]] && continue
+    printf '%s\n' "$profile"
+done
