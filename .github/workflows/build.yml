@@ -213,7 +213,7 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
-          name: internal-sheng-packages
+          name: internal-sheng-packages-${{ inputs.profile }}
           overwrite: true
           retention-days: 1
           path: |
@@ -270,7 +270,7 @@ jobs:
           key: ${{ steps.uboot.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
-          name: internal-uboot-${{ inputs.partlabel }}
+          name: internal-uboot-${{ inputs.partlabel }}-${{ inputs.profile }}
           overwrite: true
           path: dist/uboot/
           compression-level: 0
@@ -363,7 +363,7 @@ jobs:
           key: ${{ steps.desktop-cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
-          name: internal-sheng-desktop-packages
+          name: internal-sheng-desktop-packages-${{ inputs.profile }}
           overwrite: true
           retention-days: 1
           path: |
@@ -392,21 +392,21 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: internal-sheng-packages
+          name: internal-sheng-packages-${{ inputs.profile }}
           path: dist/packages
       - name: Verify downloaded device packages
         working-directory: dist/packages
         run: *verify_packages
       - uses: actions/download-artifact@v4
         with:
-          name: internal-sheng-desktop-packages
+          name: internal-sheng-desktop-packages-${{ inputs.profile }}
           path: dist/packages-desktop
       - name: Verify downloaded desktop packages
         working-directory: dist/packages-desktop
         run: *verify_packages
       - uses: actions/download-artifact@v4
         with:
-          name: internal-uboot-${{ inputs.partlabel }}
+          name: internal-uboot-${{ inputs.partlabel }}-${{ inputs.profile }}
           path: dist/uboot
       - name: Verify downloaded U-Boot image
         working-directory: dist/uboot
@@ -498,11 +498,11 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: internal-sheng-packages
+          name: internal-sheng-packages-${{ inputs.profile }}
           path: dist/packages
       - uses: actions/download-artifact@v4
         with:
-          name: internal-sheng-desktop-packages
+          name: internal-sheng-desktop-packages-${{ inputs.profile }}
           path: dist/packages-desktop
       - name: Sign the package repository
         env:
@@ -547,8 +547,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PARTLABEL: ${{ inputs.partlabel }}
+          PROFILE: ${{ inputs.profile }}
         run: |
-          for name in internal-sheng-packages internal-sheng-desktop-packages "internal-uboot-$PARTLABEL"; do
+          for name in "internal-sheng-packages-$PROFILE" "internal-sheng-desktop-packages-$PROFILE" "internal-uboot-$PARTLABEL-$PROFILE"; do
             while IFS= read -r id; do
               [[ -n $id ]] || continue
               gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" || true
