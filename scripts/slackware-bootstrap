@@ -54,6 +54,19 @@ fetch_checked_package() {
     fi
 }
 
+prune_package_cache() {
+    local cache=$1 series=$2 manifest=$3 file
+    [[ $series != *:* ]] || return 0
+    [[ -d $cache/$series ]] || return 0
+    for file in "$cache/$series/"*.txz; do
+        [[ -f $file ]] || continue
+        if ! awk -v path="./slackware/$series/${file##*/}" \
+            '$2 == path { found = 1; exit } END { exit !found }' "$manifest"; then
+            rm -f -- "$file"
+        fi
+    done
+}
+
 slackware_install() {
     local root=$1; shift
     local package filename
@@ -116,14 +129,7 @@ bootstrap_slackware() {
     done
     if [[ -n ${SHENG_PACKAGE_CACHE:-} ]]; then
         for series in $series_list; do
-            [[ $series != *:* ]] || continue
-            [[ -d $SHENG_PACKAGE_CACHE/$series ]] || continue
-            for file in "$SHENG_PACKAGE_CACHE/$series/"*.txz; do
-                [[ -f $file ]] || continue
-                if ! grep -Fq "  ./slackware/$series/${file##*/}" "$work/series-$series"; then
-                    rm -f -- "$file"
-                fi
-            done
+            prune_package_cache "$SHENG_PACKAGE_CACHE" "$series" "$work/series-$series"
         done
     fi
     rm -rf -- "$work/packages"

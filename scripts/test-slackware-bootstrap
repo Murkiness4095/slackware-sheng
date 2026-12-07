@@ -32,4 +32,16 @@ cmp "$work/source" "$work/reused"
 if fetch_checked_package "file://$work/source" "$work/bad" 00000000000000000000000000000000 "$work/bad-cache" >"$work/bad.log" 2>&1; then exit 1; fi
 grep -Fq 'Checksum mismatch:' "$work/bad.log"
 [[ ! -e $work/bad-cache ]]
+
+install -d "$work/cache/a" "$work/cache/xap"
+: >"$work/cache/a/keep-1-aarch64-1.txz"
+: >"$work/cache/a/stale-1-aarch64-1.txz"
+: >"$work/cache/xap/mozilla-firefox-1-aarch64-1.txz"
+printf '%s\n' \
+    0123456789abcdef0123456789abcdef' ./slackware/a/keep-1-aarch64-1.txz' >"$work/manifest-a"
+prune_package_cache "$work/cache" a "$work/manifest-a"
+[[ -f $work/cache/a/keep-1-aarch64-1.txz && ! -e $work/cache/a/stale-1-aarch64-1.txz ]]
+# series:package selections keep the whole series cache.
+prune_package_cache "$work/cache" xap:mozilla-firefox "$work/manifest-a"
+[[ -f $work/cache/xap/mozilla-firefox-1-aarch64-1.txz ]]
 printf 'Slackware bootstrap tests passed\n'
