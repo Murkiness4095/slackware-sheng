@@ -95,8 +95,10 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
     concurrency:
-      # Both layouts share the device package cache for this revision.
-      group: sheng-device-packages-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}-${{ github.sha }}-${{ needs.slackware.outputs.manifest-sha256 }}
+      # Keep dual/single boot builds for the same profile serialized, but do
+      # not let one matrix profile cancel the others: a concurrency group
+      # keeps only one running and one pending job.
+      group: sheng-device-packages-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}-${{ github.sha }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ inputs.profile }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
