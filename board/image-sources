@@ -20,7 +20,6 @@ slackware_skip=(kernel_armv8 kernel-source)
 slackware_image_skip=(
     kernel-firmware
     qemu mariadb
-    hwm-bw-raspberrypi hwm-bw-lx2160acex7
     grub nut
     php
 )

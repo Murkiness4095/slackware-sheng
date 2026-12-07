@@ -26,9 +26,9 @@ case $profile in
     *) printf 'build-rootfs: unknown profile "%s"\n' "$profile" >&2; exit 1 ;;
 esac
 case $profile in
-    kde) slackware_series="$slackware_image_series x kde xap" ;;
+    kde) slackware_series="$slackware_series x kde xap" ;;
     tty) slackware_series="$slackware_image_series" ;;
-    *) slackware_series="$slackware_image_series x xap kde:fcitx5-configtool" ;;
+    *) slackware_series="$slackware_series x xap kde:fcitx5-configtool" ;;
 esac
 slackware_skip+=("${slackware_image_skip[@]}")
 if [[ $profile == tty ]]; then
