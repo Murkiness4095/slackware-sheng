@@ -33,6 +33,14 @@ if (( wanted < blocks )); then
 fi
 read -r blocks block_size <<< "$(geometry)"
 truncate -s "$((blocks * block_size))" "$image"
+# resize2fs 1.47.0 can leave the primary superblock checksum stale after a
+# shrink. Repair it, then verify the repaired filesystem read-only.
+if e2fsck -fy "$image"; then
+    :
+else
+    status=$?
+    (( status == 1 )) || exit "$status"
+fi
 e2fsck -fn "$image"
 img2simg "$image" "$output"
 printf 'Expanded flash image size: %s bytes\n' "$((blocks * block_size))"

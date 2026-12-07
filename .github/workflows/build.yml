@@ -447,6 +447,7 @@ jobs:
           mkdir -p dist/image .cache/sheng/slackware
           printf '%s\n' "$password" | sudo -n TMPDIR=/tmp SHENG_PACKAGE_CACHE="$PWD/.cache/sheng/slackware" \
             SHENG_SLACKWARE_MANIFEST_SHA256="$SHENG_SLACKWARE_MANIFEST_SHA256" \
+            SHENG_CHECK_ONLY="$SHENG_CHECK_ONLY" \
             SHENG_AUTOLOGIN="$SHENG_AUTOLOGIN" SHENG_HOSTNAME="$SHENG_HOSTNAME" SHENG_LOCALE="$SHENG_LOCALE" \
             bash scripts/build-rootfs dist/image "$PARTLABEL" "$SHENG_USERNAME" - "$PROFILE"
       - name: Reclaim root-owned build output
