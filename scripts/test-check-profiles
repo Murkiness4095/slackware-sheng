@@ -4,7 +4,7 @@ project=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 md5=0123456789abcdef0123456789abcdef
-for package in a/aaa_base ap/pkgtools ap/qemu d/python3 d/llvm l/glibc n/networkmanager x/xorg xap/mozilla-firefox xap/pavucontrol xap/zenity kde/kwin kde/fcitx5-configtool kde/kdbusaddons kde/kwindowsystem kde/kwidgetsaddons kde/kitemviews; do
+for package in a/aaa_base ap/pkgtools ap/qemu d/python3 d/llvm d/lua l/glibc n/networkmanager x/xorg xap/mozilla-firefox xap/pavucontrol xap/zenity kde/kwin kde/fcitx5-configtool kde/kdbusaddons kde/kwindowsystem kde/kwidgetsaddons kde/kitemviews; do
     printf '%s  ./slackware/%s-1-aarch64-1.txz\n' "$md5" "$package"
 done >"$work/manifest"
 "$project/scripts/check-profiles" "$work/manifest"

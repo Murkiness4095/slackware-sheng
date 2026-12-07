@@ -47,7 +47,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Check shell syntax
@@ -73,7 +73,7 @@ jobs:
       manifest-sha256: ${{ steps.manifest.outputs.sha256 }}
       device-inputs-sha256: ${{ steps.manifest.outputs.device-inputs }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Identify the Slackware snapshot
@@ -101,12 +101,12 @@ jobs:
       group: sheng-device-packages-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}-${{ github.sha }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ inputs.profile }}
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Restore the device packages cache
         id: cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: dist/packages
           key: packages-v3-ubuntu-24.04-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ needs.slackware.outputs.device-inputs-sha256 }}-${{ hashFiles('board/kernel-sources', 'board/device-sources', 'scripts/build-kernel', 'scripts/build-packages', 'scripts/build-hardware-packages', 'scripts/download', 'scripts/makepkg', 'scripts/slackware-bootstrap', 'scripts/package-metadata', 'scripts/package-cache', 'packages/**') }}
@@ -129,7 +129,7 @@ jobs:
       - name: Restore the kernel compiler cache
         id: ccache
         if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .ccache
           key: ccache-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('board/kernel-sources') }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -139,7 +139,7 @@ jobs:
       - name: Restore the Slackware build downloads
         id: package-downloads
         if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .cache/sheng/slackware
           key: slackware-downloads-v4-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}
@@ -147,7 +147,7 @@ jobs:
             slackware-downloads-v4-${{ runner.arch }}-
       - name: Restore completed device package checkpoints
         if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .cache/sheng/device
           key: device-checkpoints-v1-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -175,7 +175,7 @@ jobs:
       - name: Save the Slackware build downloads
         if: ${{ always() && !cancelled() && steps.reclaim-packages.outcome == 'success' && steps.package-downloads.outputs.cache-hit != 'true' }}
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .cache/sheng/slackware
           key: ${{ steps.package-downloads.outputs.cache-primary-key }}
@@ -183,14 +183,14 @@ jobs:
         # A later package can fail after the kernel has already compiled.
         if: ${{ always() && !cancelled() && steps.reclaim-packages.outcome == 'success' && steps.ccache.outputs.cache-hit != 'true' }}
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
       - name: Save completed device package checkpoints
         if: ${{ always() && !cancelled() && steps.reclaim-packages.outcome == 'success' }}
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .cache/sheng/device
           key: device-checkpoints-v1-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -208,11 +208,11 @@ jobs:
       - name: Save the device packages cache
         if: success() && steps.cache.outputs.cache-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: dist/packages
           key: ${{ steps.cache.outputs.cache-primary-key }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: internal-sheng-packages-${{ inputs.profile }}
           overwrite: true
@@ -231,12 +231,12 @@ jobs:
     env:
       PARTLABEL: ${{ inputs.partlabel }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Restore the U-Boot cache
         id: uboot
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: dist/uboot
           key: uboot-v3-ubuntu-24.04-${{ runner.arch }}-${{ inputs.partlabel }}-${{ hashFiles('board/u-boot-sources', 'board/u-boot-patches/**', 'scripts/build-uboot', 'scripts/download') }}
@@ -265,11 +265,11 @@ jobs:
       - name: Save the U-Boot cache
         if: steps.uboot.outputs.cache-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: dist/uboot
           key: ${{ steps.uboot.outputs.cache-primary-key }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: internal-uboot-${{ inputs.partlabel }}-${{ inputs.profile }}
           overwrite: true
@@ -283,12 +283,12 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Restore the desktop packages cache
         id: desktop-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: dist/packages-desktop
           key: desktop-packages-v2-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ needs.slackware.outputs.device-inputs-sha256 }}-${{ hashFiles('scripts/build-desktop-packages', 'scripts/desktop-sources', 'scripts/download', 'scripts/makepkg', 'scripts/slackware-bootstrap', 'scripts/package-metadata', 'scripts/package-cache') }}
@@ -306,7 +306,7 @@ jobs:
       - name: Restore the Slackware build downloads
         id: desktop-downloads
         if: steps.desktop-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .cache/sheng/slackware
           key: slackware-downloads-v4-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}
@@ -314,7 +314,7 @@ jobs:
             slackware-downloads-v4-${{ runner.arch }}-
       - name: Restore completed desktop package checkpoints
         if: steps.desktop-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .cache/sheng/desktop
           key: desktop-checkpoints-v1-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -340,14 +340,14 @@ jobs:
       - name: Save the Slackware build downloads
         if: ${{ always() && !cancelled() && steps.reclaim-desktop.outcome == 'success' && steps.desktop-downloads.outputs.cache-hit != 'true' }}
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .cache/sheng/slackware
           key: ${{ steps.desktop-downloads.outputs.cache-primary-key }}
       - name: Save completed desktop package checkpoints
         if: ${{ always() && !cancelled() && steps.reclaim-desktop.outcome == 'success' }}
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .cache/sheng/desktop
           key: desktop-checkpoints-v1-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -357,11 +357,11 @@ jobs:
       - name: Save the desktop packages cache
         if: steps.desktop-cache.outputs.cache-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: dist/packages-desktop
           key: ${{ steps.desktop-cache.outputs.cache-primary-key }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: internal-sheng-desktop-packages-${{ inputs.profile }}
           overwrite: true
@@ -387,24 +387,24 @@ jobs:
       PROFILE: ${{ inputs.profile }}
       SHENG_CHECK_ONLY: ${{ inputs.check_only }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: internal-sheng-packages-${{ inputs.profile }}
           path: dist/packages
       - name: Verify downloaded device packages
         working-directory: dist/packages
         run: *verify_packages
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: internal-sheng-desktop-packages-${{ inputs.profile }}
           path: dist/packages-desktop
       - name: Verify downloaded desktop packages
         working-directory: dist/packages-desktop
         run: *verify_packages
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: internal-uboot-${{ inputs.partlabel }}-${{ inputs.profile }}
           path: dist/uboot
@@ -425,7 +425,7 @@ jobs:
           done
       - name: Restore the Slackware -current package downloads
         id: slackware-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .cache/sheng/slackware
           key: slackware-downloads-v4-${{ runner.arch }}-${{ needs.slackware.outputs.manifest-sha256 }}
@@ -454,7 +454,7 @@ jobs:
       - name: Save the Slackware -current package downloads
         if: ${{ always() && !cancelled() && steps.reclaim.outcome == 'success' && steps.slackware-cache.outputs.cache-hit != 'true' }}
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .cache/sheng/slackware
           key: ${{ steps.slackware-cache.outputs.cache-primary-key }}
@@ -466,7 +466,7 @@ jobs:
           cp "../uboot/uboot-$PARTLABEL.img" .
           sha256sum "rootfs-$PARTLABEL-$PROFILE.img" "uboot-$PARTLABEL.img" \
             "IMAGE-MANIFEST-$PARTLABEL-$PROFILE" > SHA256SUMS
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !inputs.check_only }}
         with:
           name: flash-${{ inputs.partlabel }}-${{ inputs.profile }}
@@ -493,14 +493,14 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: internal-sheng-packages-${{ inputs.profile }}
           path: dist/packages
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: internal-sheng-desktop-packages-${{ inputs.profile }}
           path: dist/packages-desktop
@@ -516,17 +516,17 @@ jobs:
           unset SIGNING_KEY
           scripts/publish-repository site/aarch64 keys/sheng.asc dist/packages dist/packages-desktop
           touch site/.nojekyll
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sheng-slackware-repository
           overwrite: true
           path: site/aarch64
           compression-level: 0
           if-no-files-found: error
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
-      - uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v5
         id: deploy
       - name: Verify published index
         env:
