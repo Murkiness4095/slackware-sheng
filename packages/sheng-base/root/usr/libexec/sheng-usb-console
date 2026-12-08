@@ -1,28 +1,108 @@
 #!/bin/sh
-set -eu
+# USB ACM maintenance console.
+#
+# The dwc3 port is dual-role: after a cable event the PMIC GLINK driver can
+# leave it in host mode, which unregisters the UDC and removes ttyGS.  Keep
+# asking for device mode, re-bind the gadget when the UDC returns, and run
+# agetty whenever a ttyGS port exists.  inittab respawns this if it exits.
+
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
 configfs=/sys/kernel/config
-if ! mountpoint -q "$configfs"; then
-    mount -t configfs configfs "$configfs"
-fi
-set -- /sys/class/udc/*
-while [ ! -e "$1" ]; do
-    sleep 2
-    set -- /sys/class/udc/*
-done
-controller=${1##*/}
 gadget=$configfs/usb_gadget/sheng-console
-mkdir -p "$gadget"
-cd "$gadget"
-if [ -z "$(cat UDC)" ]; then
-    printf '0x0525\n' > idVendor
-    printf '0xa4a7\n' > idProduct
-    mkdir -p strings/0x409 configs/c.1 functions/acm.usb0
-    printf 'Slackware Sheng USB Console\n' > strings/0x409/product
-    if [ ! -L configs/c.1/acm.usb0 ]; then
-        ln -s functions/acm.usb0 configs/c.1/acm.usb0
+log=/var/log/sheng-usb-console.log
+role_logged=
+error=
+
+log() {
+    if [ -f "$log" ] && [ "$(wc -c <"$log")" -gt 65536 ]; then
+        : >"$log"
     fi
-    printf '%s\n' "$controller" > UDC
+    printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$log" 2>/dev/null || :
+}
+
+request_device_role() {
+    for role in /sys/class/usb_role/*/role /sys/class/typec/port*/data_role; do
+        [ -w "$role" ] || continue
+        case "$(cat "$role" 2>/dev/null)" in
+            *'[device]'*) continue ;;
+        esac
+        if printf 'device\n' >"$role" 2>/dev/null && [ -z "$role_logged" ]; then
+            log "requested USB device role via ${role#/sys/class/}"
+            role_logged=1
+        fi
+    done
+}
+
+find_udc() {
+    set -- /sys/class/udc/*
+    [ -e "$1" ] || return 1
+    printf '%s\n' "${1##*/}"
+}
+
+configure_gadget() {
+    controller=$1
+    mkdir -p "$gadget" || return 1
+    (
+        cd "$gadget" || exit 1
+        [ -n "$(cat UDC 2>/dev/null)" ] && exit 0
+        mkdir -p strings/0x409 configs/c.1 functions/acm.usb0 || exit 1
+        printf '0x0525\n' >idVendor || exit 1
+        printf '0xa4a7\n' >idProduct || exit 1
+        printf 'Slackware Sheng USB Console\n' >strings/0x409/product || exit 1
+        [ -L configs/c.1/acm.usb0 ] || ln -s functions/acm.usb0 configs/c.1/acm.usb0 || exit 1
+        printf '%s\n' "$controller" >UDC || exit 1
+    )
+}
+
+console_tty() {
+    port=$(cat "$gadget/functions/acm.usb0/port_num" 2>/dev/null) || port=
+    if [ -n "$port" ] && [ -c "/dev/ttyGS$port" ]; then
+        printf 'ttyGS%s\n' "$port"
+        return 0
+    fi
+    for tty in /dev/ttyGS*; do
+        [ -c "$tty" ] || continue
+        printf '%s\n' "${tty#/dev/}"
+        return 0
+    done
+    return 1
+}
+
+[ -e "$configfs" ] || mkdir -p "$configfs"
+if ! mountpoint -q "$configfs"; then
+    mount -t configfs configfs "$configfs" 2>/dev/null || :
 fi
-port=$(cat functions/acm.usb0/port_num)
-while [ ! -c "/dev/ttyGS$port" ]; do sleep 1; done
-exec /sbin/agetty -L "ttyGS$port" 115200 vt100
+
+stale=0
+while :; do
+    request_device_role
+    if controller=$(find_udc); then
+        if ! configure_gadget "$controller"; then
+            message="could not configure gadget for $controller"
+            if [ "$message" != "$error" ]; then
+                log "$message"
+                error=$message
+            fi
+        else
+            error=
+        fi
+        if tty=$(console_tty); then
+            stale=0
+            log "starting agetty on $tty"
+            /sbin/agetty -L "$tty" 115200 vt100
+            log "agetty on $tty exited"
+            continue
+        fi
+        if [ -n "$(cat "$gadget/UDC" 2>/dev/null)" ]; then
+            stale=$((stale + 1))
+            if [ "$stale" -ge 15 ]; then
+                printf '\n' >"$gadget/UDC" 2>/dev/null || :
+                log "no ttyGS after 30s; unbound $controller"
+                stale=0
+            fi
+        fi
+    fi
+    sleep 2
+done
