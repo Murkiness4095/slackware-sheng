@@ -243,6 +243,17 @@ rm -f "$root/etc/ssh/ssh_host_"* "$root/etc/machine-id" "$root/var/lib/dbus/mach
 chmod +x "$root/etc/rc.d/rc.networkmanager"
 chmod +x "$root/etc/rc.d/rc.messagebus" "$root/etc/rc.d/rc.bluetooth"
 chmod a-x "$root/etc/rc.d/rc.sshd"
+# D-Bus system activation needs the packaged ownership on the launch helper;
+# with the wrong group every activation (polkitd, wpa_supplicant, ...) fails
+# with EACCES and non-root NetworkManager clients lose authorization.
+if [[ -e $root/usr/libexec/dbus-daemon-launch-helper ]]; then
+    chown root:messagebus "$root/usr/libexec/dbus-daemon-launch-helper"
+    chmod 4750 "$root/usr/libexec/dbus-daemon-launch-helper"
+fi
+if [[ -d $root/etc/polkit-1/rules.d ]]; then
+    chown root:polkitd "$root/etc/polkit-1/rules.d"
+    chmod 750 "$root/etc/polkit-1/rules.d"
+fi
 printf '\nPermitRootLogin no\nPasswordAuthentication no\n' >>"$root/etc/ssh/sshd_config"
 grep -Fqx '  # Sheng late targeted reboot' "$root/etc/rc.d/rc.6"
 test -x "$root/etc/rc.d/rc.modules.local"
