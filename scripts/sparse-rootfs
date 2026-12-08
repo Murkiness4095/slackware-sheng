@@ -19,10 +19,28 @@ else
   status=$?
   (( status == 1 )) || exit "$status"
 fi
+# resize2fs 1.47.0 corrupts extent trees during an offline shrink
+# (e2fsprogs issue #146). Compacting them first is the documented workaround.
+if e2fsck -fy -E optimize_extents "$image"; then
+  :
+else
+  status=$?
+  (( status == 1 )) || exit "$status"
+fi
+e2fsck -fn "$image"
 geometry() {
   dumpe2fs -h "$image" 2>/dev/null |
     awk '/^Block count:/ { count=$3 } /^Block size:/ { size=$3 }
          END { if (!count || !size) exit 1; print count, size }'
+}
+verify_entries() {
+  local entry
+  for entry in /etc/passwd /etc/group /etc/shadow /etc/gshadow; do
+    if ! debugfs -R "stat $entry" "$image" 2>/dev/null | grep -q 'Type: regular'; then
+      printf 'sparse-rootfs: %s is missing or invalid after shrink\n' "$entry" >&2
+      return 1
+    fi
+  done
 }
 read -r blocks block_size <<< "$(geometry)"
 minimum=$(resize2fs -P "$image" | awk '/Estimated minimum size/ { print $NF }')
@@ -42,5 +60,6 @@ else
     (( status == 1 )) || exit "$status"
 fi
 e2fsck -fn "$image"
+verify_entries
 img2simg "$image" "$output"
 printf 'Expanded flash image size: %s bytes\n' "$((blocks * block_size))"

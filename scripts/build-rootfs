@@ -47,7 +47,10 @@ mkdir "$root"
 # The filesystem is sized down only after all packages have been installed.
 ### filesystem ############################################################
 truncate -s 20G "$image"
-mkfs.ext4 -O '^orphan_file,^metadata_csum_seed' -F "$image"
+# metadata_csum makes resize2fs 1.47.0's stale-superblock-checksum bug
+# destructive: e2fsck falls back to a backup superblock and can clear valid
+# directory entries such as /etc/shadow while "repairing" the filesystem.
+mkfs.ext4 -O '^orphan_file,^metadata_csum_seed,^metadata_csum' -F "$image"
 mount -o loop "$image" "$root"
 
 bootstrap_slackware "$root" "$slackware_series"
@@ -248,7 +251,9 @@ test -x "$root/usr/libexec/sheng-usb-console"
 rm -f "$root/etc/resolv.conf"
 ln -s /run/NetworkManager/resolv.conf "$root/etc/resolv.conf"
 
+sync
 unmount_target "$root"
 umount "$root"
+sync
 "$project/scripts/sparse-rootfs" "$image" "$out/rootfs-$partlabel-$profile.img"
 printf 'rootfs image ready: %s\n' "$out/rootfs-$partlabel-$profile.img"
