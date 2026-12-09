@@ -1,0 +1,17 @@
+#!/bin/sh
+DAEMON=/usr/local/sbin/sheng-powerd
+PID=$(pgrep -f "^python3 $DAEMON")
+case "$1" in
+  start)
+    if [ -z "$PID" ]; then $DAEMON >/dev/null 2>&1 & fi
+    ;;
+  stop)
+    if [ -n "$PID" ]; then kill $PID; fi
+    ;;
+  restart)
+    "$0" stop; sleep 1; "$0" start
+    ;;
+  status)
+    if [ -n "$PID" ]; then echo "running ($PID)"; else echo stopped; fi
+    ;;
+esac

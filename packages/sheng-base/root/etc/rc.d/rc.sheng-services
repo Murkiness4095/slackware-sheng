@@ -51,6 +51,23 @@ start() {
     /usr/libexec/sheng-hardware-watch /usr/libexec/sheng-devauth >>/var/log/sheng-devauth.log 2>&1 &
     echo "$!" > /run/sheng-devauth-watch.pid
   fi
+  if [ -x /etc/rc.d/rc.sheng-powerd ]; then
+    /etc/rc.d/rc.sheng-powerd start
+  fi
+  # No RTC: restore the saved epoch, then step the clock over NTP once online.
+  if [ -s /etc/fake-hwclock ]; then
+    saved=$(cat /etc/fake-hwclock)
+    if [ "$saved" -gt "$(date +%s)" ] 2>/dev/null; then
+      date -u -s "@$saved"
+    fi
+  fi
+  (
+    for i in $(seq 1 60); do
+      sleep 5
+      ntpdate cn.pool.ntp.org >/dev/null 2>&1 && break
+      ntpdate ntp.aliyun.com >/dev/null 2>&1 && break
+    done
+  ) &
 }
 
 stop() {
@@ -76,6 +93,11 @@ stop() {
       for pid in $pids; do kill "$pid" 2>/dev/null; done
     fi
   done
+  if [ -x /etc/rc.d/rc.sheng-powerd ]; then
+    /etc/rc.d/rc.sheng-powerd stop
+  fi
+  # Save the clock for the next boot; there is no RTC on this tablet.
+  date +%s > /etc/fake-hwclock
 }
 
 case "$1" in

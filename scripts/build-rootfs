@@ -200,6 +200,16 @@ if [[ $locale != C.UTF-8 ]]; then
 fi
 printf 'export LANG=%s\n' "$locale" >"$root/etc/profile.d/lang.sh"
 chmod 755 "$root/etc/profile.d/lang.sh"
+
+timezone=${SHENG_TIMEZONE:-Asia/Shanghai}
+if [[ $timezone == UTC ]]; then
+    ln -sfn /usr/share/zoneinfo/UTC "$root/etc/localtime"
+elif [[ -e $root/usr/share/zoneinfo/$timezone ]]; then
+    ln -sfn "/usr/share/zoneinfo/$timezone" "$root/etc/localtime"
+else
+    echo "Invalid timezone: $timezone" >&2
+    exit 1
+fi
 "$project/scripts/configure-desktop" "$root" "$profile" "$username"
 "$project/scripts/smoke-profile" "$root" "$profile"
 "$project/scripts/image-manifest" "$root" "$out/IMAGE-MANIFEST-$partlabel-$profile" \

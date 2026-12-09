@@ -21,6 +21,8 @@ need_exec /usr/bin/sheng-boot
 need_exec /usr/libexec/sheng-usb-console
 need_exec /etc/rc.d/rc.sheng-hardware
 need_exec /etc/rc.d/rc.sheng-services
+need_exec /etc/rc.d/rc.sheng-powerd
+need_file /etc/dbus-1/system.d/net.hadess.PowerProfiles.conf
 need_file /etc/rc.d/rc.networkmanager
 need_file /etc/rc.d/rc.messagebus
 need_file /etc/rc.d/rc.bluetooth

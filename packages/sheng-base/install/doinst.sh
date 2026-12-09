@@ -30,7 +30,7 @@ append_hook etc/rc.d/rc.local_shutdown usr/share/sheng/rc.local_shutdown.sheng '
 append_hook etc/rc.d/rc.modules.local usr/share/sheng/rc.modules.local.sheng '# Sheng early hardware initialization'
 rm -f usr/share/sheng/rc.local.sheng usr/share/sheng/rc.local_shutdown.sheng usr/share/sheng/rc.modules.local.sheng
 
-chmod 755 etc/rc.d/rc.sheng-services usr/bin/sheng-boot usr/bin/sheng-reboot usr/sbin/sheng-update
+chmod 755 etc/rc.d/rc.sheng-services etc/rc.d/rc.sheng-powerd usr/local/sbin/sheng-powerd usr/bin/sheng-boot usr/bin/sheng-reboot usr/sbin/sheng-update
 
 # Insert only in the final reboot branch, after stock filesystem teardown.
 patch_rc6() (

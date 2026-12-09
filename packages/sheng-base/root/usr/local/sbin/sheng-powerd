@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+import glob, os, sys, time
+import dbus, dbus.service, dbus.mainloop.glib
+from gi.repository import GLib
+
+BAT = '/sys/class/power_supply/qcom-battmgr-bat'
+UP_PATH = '/org/freedesktop/UPower'
+PP_PATH = UP_PATH + '/PowerProfiles'
+DEV_PATH = UP_PATH + '/devices/DisplayDevice'
+BAT_PATH = UP_PATH + '/devices/battery_BAT0'
+UP_IFACE = 'org.freedesktop.UPower'
+PP_IFACE = UP_IFACE + '.PowerProfiles'
+DEV_IFACE = UP_IFACE + '.Device'
+POLICIES = sorted(glob.glob('/sys/devices/system/cpu/cpufreq/policy*'))
+
+def sysread(name, conv=int, default=0):
+    try:
+        return conv(open(BAT + '/' + name).read().strip())
+    except (OSError, ValueError):
+        return default
+
+def freqs(p):
+    try:
+        return sorted(int(x) for x in open(p + '/scaling_available_frequencies').read().split())
+    except OSError:
+        return []
+
+def wr(path, val):
+    try:
+        open(path, 'w').write(str(val))
+    except OSError as e:
+        print('fail', path, e, file=sys.stderr)
+
+def plat_choices():
+    try:
+        return open('/sys/firmware/acpi/platform_profile_choices').read().split()
+    except OSError:
+        return []
+
+PROFILES = [{'Profile': n, 'Driver': 'sheng-cpufreq'} for n in ('power-saver', 'balanced')]
+if os.path.exists('/usr/sbin/tlp') or 'performance' in plat_choices():
+    PROFILES.append({'Profile': 'performance', 'Driver': 'sheng-cpufreq'})
+
+def apply(profile):
+    for p in POLICIES:
+        fs = freqs(p)
+        if not fs:
+            continue
+        if profile == 'power-saver':
+            wr(p + '/scaling_governor', 'schedutil')
+            wr(p + '/scaling_max_freq', fs[len(fs) // 2])
+        elif profile == 'performance':
+            wr(p + '/scaling_governor', 'performance')
+        else:
+            wr(p + '/scaling_governor', 'schedutil')
+            wr(p + '/scaling_max_freq', fs[-1])
+
+def battery_props():
+    st = sysread('status', str, '').lower()
+    state = {'charging': 1, 'discharging': 2, 'full': 4, 'not charging': 6}.get(st, 0)
+    v = sysread('voltage_now') / 1e6
+    cc = sysread('charge_counter') / 1e6
+    cf = sysread('charge_full') / 1e6
+    rate = sysread('power_now') / 1e6
+    pct = float(sysread('capacity'))
+    energy = v * cc
+    energy_full = v * cf
+    tte = int(energy / rate * 3600) if state == 2 and rate > 0 else 0
+    ttf = int((energy_full - energy) / rate * 3600) if state == 1 and rate > 0 and energy_full > energy else 0
+    icon = 'battery-full-charged-symbolic' if pct >= 99 else 'battery-good-symbolic' if pct > 40 else 'battery-low-symbolic' if pct > 20 else 'battery-caution-symbolic'
+    return {
+        'Type': dbus.UInt32(2),
+        'State': dbus.UInt32(state),
+        'Percentage': dbus.Double(pct),
+        'IsPresent': dbus.Boolean(bool(sysread('present', default=1))),
+        'IsRechargeable': dbus.Boolean(True),
+        'PowerSupply': dbus.Boolean(True),
+        'HasHistory': dbus.Boolean(False),
+        'HasStatistics': dbus.Boolean(False),
+        'Online': dbus.Boolean(state == 1),
+        'Energy': dbus.Double(energy),
+        'EnergyFull': dbus.Double(energy_full),
+        'EnergyFullDesign': dbus.Double(v * sysread('charge_full_design') / 1e6),
+        'EnergyRate': dbus.Double(rate),
+        'Voltage': dbus.Double(v),
+        'Capacity': dbus.Double(pct),
+        'TimeToEmpty': dbus.UInt64(max(tte, 0)),
+        'TimeToFull': dbus.UInt64(max(ttf, 0)),
+        'WarningLevel': dbus.UInt32(2 if pct <= 5 else 1 if pct <= 10 else 0),
+        'BatteryLevel': dbus.UInt32(1),
+        'IconName': dbus.String(icon),
+        'Model': dbus.String(sysread('model_name', str, 'Xiaomi Pad 6S Pro')),
+        'Vendor': dbus.String('Xiaomi'),
+        'Serial': dbus.String(''),
+        'Updated': dbus.UInt64(int(time.time())),
+        'ChargeThresholdSupported': dbus.Boolean(os.path.exists(BAT + '/charge_control_end_threshold')),
+        'ChargeThresholdEnabled': dbus.Boolean(sysread('charge_control_end_threshold', int, 100) < 100),
+        'ChargeEndThreshold': dbus.UInt32(sysread('charge_control_end_threshold', int, 100)),
+        'ChargeStartThreshold': dbus.UInt32(sysread('charge_control_start_threshold', int, 0)),
+    }
+
+class Device(dbus.service.Object):
+    def __init__(self, bus, path):
+        super().__init__(bus, path)
+
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature='ss', out_signature='v')
+    def Get(self, iface, prop):
+        return self.GetAll(iface)[prop]
+
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature='s', out_signature='a{sv}')
+    def GetAll(self, iface):
+        if iface != DEV_IFACE:
+            raise dbus.exceptions.DBusException('Unknown interface', name='org.freedesktop.DBus.Error.UnknownInterface')
+        return battery_props()
+
+    @dbus.service.method(DEV_IFACE)
+    def Refresh(self):
+        pass
+
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature='ssv')
+    def Set(self, iface, prop, value):
+        if prop == 'ChargeEndThreshold':
+            wr(BAT + '/charge_control_end_threshold', int(value))
+        elif prop == 'ChargeStartThreshold':
+            wr(BAT + '/charge_control_start_threshold', int(value))
+        elif prop == 'ChargeThresholdEnabled':
+            wr(BAT + '/charge_control_end_threshold', 80 if bool(value) else 100)
+
+    @dbus.service.signal(dbus.PROPERTIES_IFACE, signature='sa{sv}as')
+    def PropertiesChanged(self, iface, changed, invalidated):
+        pass
+
+class UPowerRoot(dbus.service.Object):
+    def __init__(self, bus, dev_paths):
+        super().__init__(bus, UP_PATH)
+        self.dev_paths = dev_paths
+
+    @dbus.service.method(UP_IFACE, out_signature='ao')
+    def EnumerateDevices(self):
+        return dbus.Array([dbus.ObjectPath(p) for p in self.dev_paths], signature='o')
+
+    @dbus.service.method(UP_IFACE, out_signature='o')
+    def GetDisplayDevice(self):
+        return dbus.ObjectPath(DEV_PATH)
+
+    @dbus.service.method(UP_IFACE, out_signature='s')
+    def GetCriticalAction(self):
+        return dbus.String('PowerOff')
+
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature='ss', out_signature='v')
+    def Get(self, iface, prop):
+        return self.GetAll(iface)[prop]
+
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature='s', out_signature='a{sv}')
+    def GetAll(self, iface):
+        st = sysread('status', str, '').lower()
+        return {
+            'DaemonVersion': dbus.String('1.91.5'),
+            'OnBattery': dbus.Boolean(st == 'discharging'),
+            'LidIsPresent': dbus.Boolean(False),
+            'LidIsClosed': dbus.Boolean(False),
+            'CriticalAction': dbus.String('PowerOff'),
+        }
+
+class PowerProfiles(dbus.service.Object):
+    def __init__(self, bus, path):
+        super().__init__(bus, path)
+        self.active = 'balanced'
+        apply(self.active)
+
+    def set_active(self, v):
+        if v not in [x['Profile'] for x in PROFILES] or v == self.active:
+            return
+        self.active = v
+        apply(v)
+        self.PropertiesChanged(PP_IFACE, {'ActiveProfile': dbus.String(v)}, [])
+
+    @dbus.service.method(PP_IFACE, in_signature='ss', out_signature='u')
+    def HoldProfile(self, profile, reason):
+        return dbus.UInt32(0)
+
+    @dbus.service.method(PP_IFACE, in_signature='u')
+    def ReleaseProfile(self, cookie):
+        pass
+
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature='ss', out_signature='v')
+    def Get(self, iface, prop):
+        return self.GetAll(iface)[prop]
+
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature='s', out_signature='a{sv}')
+    def GetAll(self, iface):
+        if iface != PP_IFACE:
+            raise dbus.exceptions.DBusException('Unknown interface', name='org.freedesktop.DBus.Error.UnknownInterface')
+        return {
+            'ActiveProfile': dbus.String(self.active),
+            'Profiles': dbus.Array([dbus.Dictionary(x, signature='sv') for x in PROFILES], signature='a{sv}'),
+            'Actions': dbus.Array([], signature='s'),
+            'PerformanceDegraded': dbus.String(''),
+        }
+
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature='ssv')
+    def Set(self, iface, prop, value):
+        if prop == 'ActiveProfile':
+            self.set_active(str(value))
+
+    @dbus.service.signal(dbus.PROPERTIES_IFACE, signature='sa{sv}as')
+    def PropertiesChanged(self, iface, changed, invalidated):
+        pass
+
+dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+bus = dbus.SystemBus()
+name = dbus.service.BusName(PP_IFACE, bus)
+pp = PowerProfiles(bus, PP_PATH)
+last = {}
+def tick():
+    global last
+    props = battery_props()
+    changed = {k: v for k, v in props.items() if last.get(k) != v}
+    last = props
+    if changed:
+        for d in devs:
+            d.PropertiesChanged(DEV_IFACE, changed, [])
+    return True
+print('sheng-powerd ready', flush=True)
+GLib.MainLoop().run()
